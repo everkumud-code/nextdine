@@ -24,7 +24,8 @@ Last updated: 2026-11-28
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Ten PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- Eleven PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; computes GST using the shared integer-paise calculator and persists immutable-at-creation line and aggregate tax snapshots.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
 - Kitchen Display web workspace with New / Preparing / Ready lanes, ticket item notes, elapsed-time indicators and local ticket workflow controls (preview data only).
@@ -55,8 +56,8 @@ Last updated: 2026-11-28
 - Live POS and KDS web-to-API integration, authentication/session UI, catalogue hydration and persisted order/payment display.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
-- Order tax computation, discount authorisation, invoice generation/issue linkage and receipt printing in POS; current order endpoint uses zero tax until a reviewed tax/checkout contract is implemented.
-- Current web POS is a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API, database, authentication, live inventory, real order creation or payment gateway. Checkout only demonstrates UI state and does not collect money.
+- Discount authorisation, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
+- Current web POS is still a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API/database/authentication or live inventory. Checkout only demonstrates UI state and does not collect money.
 - Live tax calculation and invoice issue flow are not yet integrated into the POS screen; the 5% tax shown in the preview is illustrative only and must not be used for real invoices.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
 - Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
