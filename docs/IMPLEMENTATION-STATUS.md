@@ -25,12 +25,17 @@ Last updated: 2026-11-28
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
 - Ten PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
-- POS order API with server-resolved price-list snapshots, tenant-scoped order listing, explicit order status transitions and linked kitchen ticket creation.
+- POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
+- Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
+- Kitchen Display web workspace with New / Preparing / Ready lanes, ticket item notes, elapsed-time indicators and local ticket workflow controls (preview data only).
 - Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
 
 ## Implemented API endpoints
+- GET /api/v1/orders/:orderId — retrieve an order, its line items and recorded payments.
+- GET /api/v1/kitchen/tickets?outletId=:id — list active outlet kitchen tickets and item snapshots.
+- PATCH /api/v1/kitchen/tickets/:ticketId/status — update a kitchen ticket through validated status transitions.
 - GET /api/v1/health
 - POST /api/v1/auth/register
 - POST /api/v1/auth/login
@@ -47,8 +52,8 @@ Last updated: 2026-11-28
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
 
 ## Not yet implemented — do not assume availability
-- Live POS web-to-API integration, authentication/session UI, catalogue hydration and persisted order/payment display.
-- Kitchen display system (KDS) realtime updates, station routing, ticket bump screen and printer integration.
+- Live POS and KDS web-to-API integration, authentication/session UI, catalogue hydration and persisted order/payment display.
+- KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Order tax computation, discount authorisation, invoice generation/issue linkage and receipt printing in POS; current order endpoint uses zero tax until a reviewed tax/checkout contract is implemented.
 - Current web POS is a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API, database, authentication, live inventory, real order creation or payment gateway. Checkout only demonstrates UI state and does not collect money.
