@@ -162,3 +162,52 @@ export class AuthService {
     return { success: true };
   }
 }
+
+  async listTenants(userId: string) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.user_id',$1,true)", [userId]);
+      const result = await client.query(
+        "SELECT m.tenant_id,t.display_name,t.slug,m.id AS membership_id,m.status FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND m.status='active' AND t.status IN ('trial','active') ORDER BY t.display_name",
+        [userId],
+      );
+      await client.query('COMMIT');
+      return { tenants: result.rows };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async switchTenant(userId: string, tenantId: string) {
+    const client = await this.pool.connect();
+    let identity: SessionIdentity | undefined;
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.user_id',$1,true)", [userId]);
+      const member = await client.query(
+        "SELECT m.id AS membership_id,m.tenant_id,t.status AS tenant_status FROM tenant_memberships m JOIN tenants t ON t.id=m.tenant_id WHERE m.user_id=$1 AND m.tenant_id=$2 AND m.status='active' AND t.status IN ('trial','active')",
+        [userId, tenantId],
+      );
+      const row = member.rows[0];
+      if (!row) throw new UnauthorizedException('No active membership for the selected restaurant');
+      await client.query("SELECT set_config('app.tenant_id',$1,true)", [tenantId]);
+      const role = await client.query(
+        'SELECT r.code FROM membership_roles mr JOIN roles r ON r.id=mr.role_id AND r.tenant_id=mr.tenant_id WHERE mr.membership_id=$1 AND mr.tenant_id=$2 ORDER BY r.code LIMIT 1',
+        [row.membership_id, tenantId],
+      );
+      if (!role.rows[0]) throw new UnauthorizedException('No role assigned to this restaurant membership');
+      identity = { userId, tenantId, membershipId: row.membership_id, role: role.rows[0].code };
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+    return this.issueSession(identity!);
+  }
+}
