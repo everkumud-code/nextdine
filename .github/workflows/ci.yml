@@ -62,6 +62,40 @@ jobs:
           PGPASSWORD: ci-only-password
         run: |
           psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF (SELECT count(*) FROM schema_migrations) <> 4 THEN RAISE EXCEPTION 'Expected four migrations'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='products' AND relrowsecurity AND relforcerowsecurity) THEN RAISE EXCEPTION 'Products RLS is not enabled and forced'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='tenant_memberships' AND relrowsecurity AND relforcerowsecurity) THEN RAISE EXCEPTION 'Membership RLS is not enabled and forced'; END IF; END \$\$;"
+      - name: Verify cross-tenant product isolation
+        env:
+          PGPASSWORD: ci-only-password
+        run: |
+          psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE nextdine_rls_tester NOLOGIN NOSUPERUSER NOBYPASSRLS;
+          GRANT USAGE ON SCHEMA public TO nextdine_rls_tester;
+          GRANT SELECT, INSERT ON products TO nextdine_rls_tester;
+          INSERT INTO tenants (id,slug,legal_name,display_name) VALUES
+            ('10000000-0000-4000-8000-000000000001','rls-tenant-a','Tenant A Ltd','Tenant A'),
+            ('20000000-0000-4000-8000-000000000002','rls-tenant-b','Tenant B Ltd','Tenant B');
+          INSERT INTO products (id,tenant_id,name) VALUES
+            ('10000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','Tenant A Product'),
+            ('20000000-0000-4000-8000-000000000022','20000000-0000-4000-8000-000000000002','Tenant B Product');
+          BEGIN;
+          SET LOCAL ROLE nextdine_rls_tester;
+          SELECT set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
+          DO $
+          DECLARE visible_count integer;
+          BEGIN
+            SELECT count(*) INTO visible_count FROM products;
+            IF visible_count <> 1 THEN
+              RAISE EXCEPTION 'Tenant A should see exactly one product; saw %', visible_count;
+            END IF;
+            BEGIN
+              INSERT INTO products (id,tenant_id,name)
+              VALUES ('30000000-0000-4000-8000-000000000033','20000000-0000-4000-8000-000000000002','Cross-tenant write');
+              RAISE EXCEPTION 'Cross-tenant product insert unexpectedly succeeded';
+            EXCEPTION WHEN insufficient_privilege THEN
+              NULL;
+            END;
+          END $;
+          ROLLBACK;
+          SQL
       - name: Check architecture docs
         run: |
           test -f README.md
