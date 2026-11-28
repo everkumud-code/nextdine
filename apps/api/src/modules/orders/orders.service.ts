@@ -8,7 +8,7 @@ import type { AccessClaims } from '../auth/auth.types';
 type CreateOrderInput = {
   outletId:string; priceListId:string; orderType:'dine_in'|'takeaway'|'delivery';
   tableLabel?:string; customerName?:string; customerPhone?:string; notes?:string;
-  lines:Array<{productId:string;variantId?:string|null;quantity:number;notes?:string}>;
+  lines:Array<{productId:string;variantId?:string|null;quantity:number;notes?:string}>; idempotencyKey:string;
 };
 const money=(value:number)=>value.toFixed(2);
 @Injectable()
@@ -26,6 +26,8 @@ export class OrdersService {
       await this.permission(c,p,'orders.create.outlet');
       const outlet=await c.query("SELECT id,currency FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,input.outletId]);
       if(!outlet.rowCount) throw new NotFoundException('Active outlet not found');
+      const replay=await c.query('SELECT id,order_number,status,order_type,subtotal,tax_total,grand_total,currency FROM orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,input.outletId,input.idempotencyKey]);
+      if(replay.rowCount) return {order:replay.rows[0],replayed:true};
       const list=await c.query('SELECT pl.id,pl.currency FROM price_lists pl JOIN outlet_price_lists opl ON opl.tenant_id=pl.tenant_id AND opl.price_list_id=pl.id WHERE pl.tenant_id=$1 AND pl.id=$2 AND opl.outlet_id=$3 AND pl.is_active=true',[p.tenantId,input.priceListId,input.outletId]);
       if(!list.rowCount) throw new BadRequestException('Active price list is not assigned to this outlet');
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[input.outletId]);
@@ -51,9 +53,9 @@ export class OrdersService {
       }
       const subtotal=money(subtotalPaise/100);
       await c.query(
-        `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,order_type,table_label,customer_name,customer_phone,currency,subtotal,tax_total,grand_total,notes,created_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0,$11,$12,$13)`,
-        [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,input.notes??null,p.sub]);
+        `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,idempotency_key,order_type,table_label,customer_name,customer_phone,currency,subtotal,tax_total,grand_total,notes,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$12,$13,$14)`,
+        [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.idempotencyKey,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,input.notes??null,p.sub]);
       for(let i=0;i<prepared.length;i++){
         const item=prepared[i]; if(!item) continue;
         await c.query('INSERT INTO order_items(id,tenant_id,order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_price,line_total,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[item.id,p.tenantId,orderId,i+1,item.productId,item.variantId,item.name,item.sku,item.quantity.toFixed(4),money(item.pricePaise/100),money(item.linePaise/100),item.notes??null]);
@@ -62,7 +64,7 @@ export class OrdersService {
       const ticket=await c.query("INSERT INTO kitchen_tickets(tenant_id,outlet_id,order_id,ticket_number,status) VALUES($1,$2,$3,$4,'queued') RETURNING id,ticket_number,status,created_at",[p.tenantId,input.outletId,orderId,ticketNumber]);
       for(const item of prepared) await c.query("INSERT INTO kitchen_ticket_items(tenant_id,ticket_id,order_item_id,product_name,quantity,notes) VALUES($1,$2,$3,$4,$5,$6)",[p.tenantId,ticket.rows[0].id,item.id,item.name,item.quantity.toFixed(4),item.notes??null]);
       await this.audit(c,p,'pos.order.created',orderId,{orderNumber,lineCount:prepared.length,kitchenTicketId:ticket.rows[0].id});
-      return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxTotal:'0.00',grandTotal:subtotal,currency:list.rows[0].currency},items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100)})),kitchenTicket:ticket.rows[0]};
+      return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxTotal:'0.00',grandTotal:subtotal,currency:list.rows[0].currency},replayed:false,items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100)})),kitchenTicket:ticket.rows[0]};
     });
   }
   async list(p:AccessClaims,outletId:string) {
