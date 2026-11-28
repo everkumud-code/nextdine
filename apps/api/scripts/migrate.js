@@ -9,8 +9,8 @@ async function main() {
   await client.connect();
   try {
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (filename text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-    const dir = path.resolve(__dirname, '../../../../infra/postgres/migrations');
-    const files = fs.readdirSync(dir).filter(name => /^\\d+.*\\.sql$/.test(name)).sort();
+    const dir = path.resolve(__dirname, '../../../infra/postgres/migrations');
+    const files = fs.readdirSync(dir).filter(name => /^\d+.*\.sql$/.test(name)).sort();
     for (const filename of files) {
       const done = await client.query('SELECT 1 FROM schema_migrations WHERE filename=$1', [filename]);
       if (done.rowCount) continue;
@@ -19,7 +19,7 @@ async function main() {
         await client.query(fs.readFileSync(path.join(dir, filename), 'utf8'));
         await client.query('INSERT INTO schema_migrations(filename) VALUES($1)', [filename]);
         await client.query('COMMIT');
-        process.stdout.write('Applied ' + filename + '\\n');
+        process.stdout.write('Applied ' + filename + '\n');
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
