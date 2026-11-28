@@ -67,6 +67,57 @@ export class OrdersService {
       return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxTotal:'0.00',grandTotal:subtotal,currency:list.rows[0].currency},replayed:false,items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100)})),kitchenTicket:ticket.rows[0]};
     });
   }
+
+  async kitchenQueue(p:AccessClaims,outletId:string) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'kitchen.view.outlet');
+      const outlet=await c.query('SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2',[p.tenantId,outletId]);
+      if(!outlet.rowCount) throw new NotFoundException('Outlet not found');
+      const rows=await c.query(`
+        SELECT kt.id,kt.ticket_number,kt.status,kt.station,kt.created_at,
+               o.id AS order_id,o.order_number,o.order_type,o.table_label,o.notes AS order_notes,
+               COALESCE(json_agg(json_build_object(
+                 'id',kti.id,'orderItemId',kti.order_item_id,'name',kti.product_name,
+                 'quantity',kti.quantity,'notes',kti.notes,'status',kti.status
+               ) ORDER BY kti.created_at) FILTER (WHERE kti.id IS NOT NULL),'[]'::json) AS items
+        FROM kitchen_tickets kt
+        JOIN orders o ON o.tenant_id=kt.tenant_id AND o.id=kt.order_id
+        LEFT JOIN kitchen_ticket_items kti ON kti.tenant_id=kt.tenant_id AND kti.ticket_id=kt.id
+        WHERE kt.tenant_id=$1 AND kt.outlet_id=$2 AND kt.status IN ('queued','preparing','ready')
+        GROUP BY kt.id,o.id ORDER BY kt.created_at ASC LIMIT 100
+      `,[p.tenantId,outletId]);
+      return {tickets:rows.rows};
+    });
+  }
+  async updateKitchenStatus(p:AccessClaims,ticketId:string,status:'preparing'|'ready'|'served'|'cancelled') {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'kitchen.update.outlet');
+      const found=await c.query('SELECT id,order_id,status FROM kitchen_tickets WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,ticketId]);
+      if(!found.rowCount) throw new NotFoundException('Kitchen ticket not found');
+      const current=found.rows[0].status as string;
+      const allowed:Record<string,string[]>={queued:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['served','cancelled'],served:[],cancelled:[]};
+      if(!allowed[current]?.includes(status)) throw new ConflictException(`Invalid kitchen ticket transition: ${current} → ${status}`);
+      const updated=await c.query('UPDATE kitchen_tickets SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,ticket_number,status,updated_at',[p.tenantId,ticketId,status]);
+      await c.query('UPDATE kitchen_ticket_items SET status=$3 WHERE tenant_id=$1 AND ticket_id=$2',[p.tenantId,ticketId,status]);
+      const orderStatus=status==='preparing'?'preparing':status==='ready'?'ready':status==='served'?'served':status==='cancelled'?'cancelled':null;
+      if(orderStatus) await c.query('UPDATE orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2',[p.tenantId,found.rows[0].order_id,orderStatus]);
+      await this.audit(c,p,'kitchen.ticket.status_changed',ticketId,{from:current,to:status,orderId:found.rows[0].order_id});
+      return {ticket:updated.rows[0]};
+    });
+  }
+  async detail(p:AccessClaims,orderId:string) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'orders.view.assigned_outlets');
+      const order=await c.query('SELECT id,order_number,order_type,status,table_label,customer_name,customer_phone,subtotal,tax_total,discount_total,grand_total,currency,notes,created_at FROM orders WHERE tenant_id=$1 AND id=$2',[p.tenantId,orderId]);
+      if(!order.rowCount) throw new NotFoundException('Order not found');
+      const [items,payments]=await Promise.all([
+        c.query('SELECT id,product_name,sku,quantity,unit_price,line_total,notes FROM order_items WHERE tenant_id=$1 AND order_id=$2 ORDER BY line_number',[p.tenantId,orderId]),
+        c.query('SELECT id,method,status,amount,currency,reference,recorded_at FROM payments WHERE tenant_id=$1 AND order_id=$2 ORDER BY recorded_at',[p.tenantId,orderId])
+      ]);
+      return {order:order.rows[0],items:items.rows,payments:payments.rows};
+    });
+  }
+
   async list(p:AccessClaims,outletId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.view.assigned_outlets');
