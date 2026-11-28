@@ -33,6 +33,11 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /billing/invoices/:invoiceId — read invoice header, item snapshots and tax summary.
 - Invoice place-of-supply state is explicitly supplied by a merchant/accountant; the API does not infer statutory place of supply from the billing address.
 - All resource UUID path parameters are validated before reaching PostgreSQL.
+- POST /orders — create an outlet order using server-resolved active price-list prices and create a linked kitchen ticket.
+- GET /orders?outletId=:id — list recent outlet orders and kitchen ticket state.
+- PATCH /orders/:orderId/status — enforce the order lifecycle (placed → preparing → ready → served → completed; cancellation is restricted to open states).
+- POST /orders/:orderId/payments — record cash/UPI/card/bank-transfer payment entries with required Idempotency-Key, outstanding-balance checks and replay protection. This records a merchant-entered payment; it does not verify or capture funds through a payment provider.
+- Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
 - GET /health — API liveness.
 
 ## Planned API domains
