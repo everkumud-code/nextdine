@@ -1,4 +1,6 @@
 -- Local development bootstrap only. Replace credentials in every shared environment.
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+CREATE EXTENSION IF NOT EXISTS citext;
 DO $$
 BEGIN
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='nextdine_runtime') THEN
