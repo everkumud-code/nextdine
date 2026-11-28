@@ -14,6 +14,8 @@ const schemas = {
   barcode: z.object({ barcode: z.string().trim().min(1).max(128), variantId: uuid.nullable().optional(), symbology: z.enum(['code128','ean13','ean8','upca','qr']).default('code128'), isPrimary: z.boolean().default(false) }),
   priceList: z.object({ name: z.string().trim().min(2).max(120), channel: z.enum(['pos','online','delivery','takeaway']).default('pos'), currency: z.string().trim().length(3).default('INR').transform(v => v.toUpperCase()) }),
   price: z.object({ productId: uuid, variantId: uuid.nullable().optional(), amount: z.number().finite().min(0), validFrom: z.string().datetime().optional(), validTo: z.string().datetime().nullable().optional() }),
+  outletPriceList: z.object({ isDefault: z.boolean().default(false) }),
+  discount: z.object({ productId: uuid, variantId: uuid.nullable().optional(), discountType: z.enum(['percentage','fixed']), discountValue: z.number().positive(), validFrom: z.string().datetime().optional(), validTo: z.string().datetime().nullable().optional() }),
 };
 
 @Controller('catalog')
@@ -40,4 +42,6 @@ export class CatalogController {
   @Get('barcodes/:barcode') lookupBarcode(@Req() req: Request & { user?: AccessClaims }, @Param('barcode') barcode: string) { return this.catalog.lookupBarcode(this.principal(req), barcode); }
   @Post('price-lists') createPriceList(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createPriceList(this.principal(req), this.parse(schemas.priceList, body)); }
   @Post('price-lists/:priceListId/prices') setPrice(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.setPrice(this.principal(req), id, this.parse(schemas.price, body)); }
+  @Post('price-lists/:priceListId/outlets/:outletId') assignPriceList(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') priceListId: string, @Param('outletId') outletId: string, @Body() body: unknown) { return this.catalog.assignPriceList(this.principal(req), priceListId, outletId, this.parse(schemas.outletPriceList, body)); }
+  @Post('price-lists/:priceListId/discounts') createDiscount(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.createDiscount(this.principal(req), id, this.parse(schemas.discount, body)); }
 }
