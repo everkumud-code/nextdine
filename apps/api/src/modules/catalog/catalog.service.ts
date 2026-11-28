@@ -70,4 +70,76 @@ export class CatalogService {
     }));
   }
   async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.pricing.manage.tenant');await this.exists(c,'price_lists',priceListId,p.tenantId);await this.exists(c,'products',i.productId,p.tenantId);if(i.variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,i.productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Variant not found for this product');}const id=randomUUID();const r=await c.query('INSERT INTO product_prices(id,tenant_id,price_list_id,product_id,variant_id,amount,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz,now()),$8) RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[id,p.tenantId,priceListId,i.productId,i.variantId??null,i.amount,i.validFrom??null,i.validTo??null]);await this.audit(c,p,'catalog.price.created','product_price',id,{productId:i.productId,amount:i.amount});return {price:r.rows[0]};});}
+
+  async getProduct(p:AccessClaims,productId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      const r=await c.query(`SELECT p.id,p.sku,p.name,p.description,p.food_type,p.hsn_code,p.is_inventory_tracked,p.is_active,p.category_id,c.name AS category_name,p.base_unit_id,u.name AS base_unit_name,p.created_at,p.updated_at FROM products p LEFT JOIN categories c ON c.tenant_id=p.tenant_id AND c.id=p.category_id LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=p.base_unit_id WHERE p.tenant_id=$1 AND p.id=$2`,[p.tenantId,productId]);
+      if(!r.rowCount)throw new NotFoundException('Product not found');
+      return {product:r.rows[0]};
+    });
+  }
+  async updateProduct(p:AccessClaims,productId:string,input:Partial<ProductInput>){
+    const columns:Record<string,string>={name:'name',categoryId:'category_id',baseUnitId:'base_unit_id',sku:'sku',description:'description',foodType:'food_type',hsnCode:'hsn_code',isInventoryTracked:'is_inventory_tracked'};
+    return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.update.tenant');
+      await this.exists(c,'products',productId,p.tenantId);
+      const entries=Object.entries(input).filter(([key])=>columns[key]);
+      if(!entries.length)throw new ConflictException('No product fields supplied');
+      const values:unknown[]=[productId,p.tenantId];
+      const set=entries.map(([key,value])=>{values.push(value);return columns[key]+'=$'+values.length;});
+      const r=await c.query(`UPDATE products SET ${set.join(',')},updated_at=now() WHERE id=$1 AND tenant_id=$2 RETURNING id,sku,name,description,food_type,hsn_code,is_inventory_tracked,is_active,category_id,base_unit_id,created_at,updated_at`,values);
+      await this.audit(c,p,'catalog.product.updated','product',productId,{fields:entries.map(([key])=>key)});
+      return {product:r.rows[0]};
+    }));
+  }
+  async archiveProduct(p:AccessClaims,productId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.update.tenant');
+      const r=await c.query('UPDATE products SET is_active=false,updated_at=now() WHERE id=$1 AND tenant_id=$2 AND is_active=true RETURNING id,name,is_active,updated_at',[productId,p.tenantId]);
+      if(!r.rowCount)throw new NotFoundException('Active product not found');
+      await this.audit(c,p,'catalog.product.archived','product',productId);
+      return {product:r.rows[0]};
+    });
+  }
+  async listVariants(p:AccessClaims,productId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      await this.exists(c,'products',productId,p.tenantId);
+      const r=await c.query('SELECT id,product_id,sku,name,portion_quantity,pack_quantity,pack_unit_id,is_active FROM product_variants WHERE tenant_id=$1 AND product_id=$2 ORDER BY name',[p.tenantId,productId]);
+      return {variants:r.rows};
+    });
+  }
+  async listBarcodes(p:AccessClaims,productId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      await this.exists(c,'products',productId,p.tenantId);
+      const r=await c.query('SELECT id,product_id,variant_id,barcode,symbology,is_primary,created_at FROM product_barcodes WHERE tenant_id=$1 AND product_id=$2 ORDER BY is_primary DESC,barcode',[p.tenantId,productId]);
+      return {barcodes:r.rows};
+    });
+  }
+  async listPriceLists(p:AccessClaims){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      const r=await c.query('SELECT id,name,channel,currency,is_active FROM price_lists WHERE tenant_id=$1 ORDER BY name',[p.tenantId]);
+      return {priceLists:r.rows};
+    });
+  }
+  async listPrices(p:AccessClaims,priceListId:string,productId:string|null){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      const r=await c.query(`SELECT pp.id,pp.price_list_id,pp.product_id,p.name AS product_name,pp.variant_id,pv.name AS variant_name,pp.amount,pp.valid_from,pp.valid_to FROM product_prices pp JOIN products p ON p.tenant_id=pp.tenant_id AND p.id=pp.product_id LEFT JOIN product_variants pv ON pv.tenant_id=pp.tenant_id AND pv.id=pp.variant_id WHERE pp.tenant_id=$1 AND pp.price_list_id=$2 AND ($3::uuid IS NULL OR pp.product_id=$3) ORDER BY p.name,pp.valid_from DESC`,[p.tenantId,priceListId,productId]);
+      return {prices:r.rows};
+    });
+  }
+  async listDiscounts(p:AccessClaims,priceListId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      const r=await c.query(`SELECT d.id,d.price_list_id,d.product_id,p.name AS product_name,d.variant_id,v.name AS variant_name,d.discount_type,d.discount_value,d.valid_from,d.valid_to,d.is_active FROM product_discounts d JOIN products p ON p.tenant_id=d.tenant_id AND p.id=d.product_id LEFT JOIN product_variants v ON v.tenant_id=d.tenant_id AND v.id=d.variant_id WHERE d.tenant_id=$1 AND d.price_list_id=$2 ORDER BY d.valid_from DESC`,[p.tenantId,priceListId]);
+      return {discounts:r.rows};
+    });
+  }
+
 }
