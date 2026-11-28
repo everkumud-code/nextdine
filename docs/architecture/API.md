@@ -19,9 +19,14 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /catalog/categories and POST /catalog/categories — tenant-scoped category hierarchy.
 - GET /catalog/units and POST /catalog/units — measurement units and precision.
 - GET /catalog/products?search= and POST /catalog/products — product master listing and creation.
-- POST /catalog/products/:productId/variants — pack/portion variants.
-- POST /catalog/products/:productId/barcodes and GET /catalog/barcodes/:barcode — barcode registration and lookup.
-- POST /catalog/price-lists and POST /catalog/price-lists/:priceListId/prices — channel price lists and product prices.
+- GET /catalog/products/:productId and PATCH /catalog/products/:productId — product detail and partial update.
+- POST /catalog/products/:productId/archive — soft archive; product history remains intact.
+- GET/POST /catalog/products/:productId/variants — list and create pack/portion variants.
+- GET/POST /catalog/products/:productId/barcodes and GET /catalog/barcodes/:barcode — list, register and look up barcodes.
+- GET/POST /catalog/price-lists — list and create channel price lists.
+- GET/POST /catalog/price-lists/:priceListId/prices — list and create time-bounded product prices.
+- GET/POST /catalog/price-lists/:priceListId/discounts — list and create time-bounded discounts.
+- All catalog UUID path parameters are validated before reaching PostgreSQL.
 - GET /health — API liveness.
 
 ## Planned API domains
