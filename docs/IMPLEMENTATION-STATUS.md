@@ -17,10 +17,14 @@ Last updated: 2026-11-28
 - GST jurisdiction foundation: organization and outlet two-digit GST state codes, with outlet-level override.
 - Pure GST calculator foundation for intra-state CGST/SGST, inter-state IGST, cess, tax-inclusive/exclusive prices and integer-paise outputs.
 - Six focused GST calculator tests covering intra/inter-state split, inclusive pricing, cess, exempt supplies and invalid jurisdiction codes.
-- Eight PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- Invoice draft creation from server-resolved active outlet price lists and product prices; no client-supplied unit prices accepted.
+- Invoice item and tax-line snapshots, including product names, HSN/SAC, tax rates, tax split and monetary amounts.
+- Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
+- Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
+- Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
+- Nine PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
-- CI workflow configured to install dependencies, compile the API and run GST calculator tests.
 
 ## Implemented API endpoints
 - GET /api/v1/health
@@ -33,19 +37,23 @@ Last updated: 2026-11-28
 - POST /api/v1/auth/switch-tenant
 - GET /api/v1/onboarding/outlets
 - POST /api/v1/onboarding/outlets
+- POST /api/v1/billing/invoices — create a draft from an assigned outlet price list.
+- POST /api/v1/billing/invoices/:invoiceId/issue — allocate a financial-year invoice number and issue the immutable invoice.
+- GET /api/v1/billing/invoices/:invoiceId — retrieve invoice, item and tax snapshots.
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
 
 ## Not yet implemented — do not assume availability
-- Invoice creation/posting, invoice numbering, immutable invoice tax-line snapshots and credit notes.
-- Customer billing address and verified place-of-supply resolution; callers must currently supply the legally determined place-of-supply state to the calculator.
+- Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
+- Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
+- Customer master/CRM, verified GSTIN validation and address-based legal place-of-supply determination. The draft requires the merchant/accountant to explicitly supply the place-of-supply state and basis.
 - GST registration validation, e-invoice/IRN, e-way bill, GSTR reporting and accountant-reviewed statutory compliance.
-- GST calculator is a foundational utility, not a complete legally compliant invoicing workflow. Tax treatment and place of supply require accountant/legal review for each supply type.
+- The GST calculator and invoice workflow are foundational; they are not a complete legally compliant invoicing workflow. Supply classification, place of supply, HSN/SAC and tax treatment require accountant review for the applicable transaction.
 - Email verification delivery and verification endpoint.
 - SMS/WhatsApp OTP verification.
 - Password reset, MFA and social login.
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
-- Automated unit/integration tests for authentication and tenant isolation.
+- Automated integration tests for invoice lifecycle and authentication.
 - Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
