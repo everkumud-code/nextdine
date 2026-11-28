@@ -39,7 +39,8 @@ Last updated: 2026-11-28
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated unit/integration tests for authentication and tenant isolation.
-- Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.\n- Automated end-to-end business-flow tests for catalog and GST calculations; GST profile management is implemented, but invoice-level tax calculation is not yet implemented.
+- Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
+- Automated end-to-end business-flow tests for catalog and GST calculations; GST profile management is implemented, but invoice-level tax calculation is not yet implemented.\n- Automated end-to-end business-flow tests for catalog and GST calculations; GST profile management is implemented, but invoice-level tax calculation is not yet implemented.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
