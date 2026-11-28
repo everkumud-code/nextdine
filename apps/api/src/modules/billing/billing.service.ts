@@ -130,7 +130,7 @@ export class BillingService {
             cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax,line_total
           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
           [p.tenantId,invoiceId,index+1,item.id,line.variantId??null,item.item_name,item.sku,
-            item.hsn_code,line.quantity.toFixed(4),money(calc.unitPricePaise),
+            item.hsn_sac_code,line.quantity.toFixed(4),money(calc.unitPricePaise),
             money(calc.grossBeforeTaxPaise),money(calc.taxableValuePaise),taxType,gstRate,cessRate,
             money(calc.cgstPaise),money(calc.sgstPaise),money(calc.igstPaise),money(calc.cessPaise),
             money(calc.totalTaxPaise),money(calc.totalPaise)],
