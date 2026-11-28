@@ -1,0 +1,111 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Pool, PoolClient } from 'pg';
+import { PG_POOL } from '../../database/database.module';
+import { withTenantTransaction } from '../../database/tenant-context';
+import type { AccessClaims } from '../auth/auth.types';
+
+type CreateOrderInput = {
+  outletId:string; priceListId:string; orderType:'dine_in'|'takeaway'|'delivery';
+  tableLabel?:string; customerName?:string; customerPhone?:string; notes?:string;
+  lines:Array<{productId:string;variantId?:string|null;quantity:number;notes?:string}>;
+};
+const money=(value:number)=>value.toFixed(2);
+@Injectable()
+export class OrdersService {
+  constructor(@Inject(PG_POOL) private readonly pool:Pool) {}
+  private async permission(c:PoolClient,p:AccessClaims,code:string) {
+    const r=await c.query('SELECT 1 FROM membership_roles mr JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id WHERE mr.membership_id=$1 AND mr.tenant_id=$2 AND rp.permission_code=$3 LIMIT 1',[p.membershipId,p.tenantId,code]);
+    if(!r.rowCount) throw new ForbiddenException('Missing permission: '+code);
+  }
+  private async audit(c:PoolClient,p:AccessClaims,action:string,id:string,metadata:unknown={}) {
+    await c.query('INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[p.tenantId,p.sub,action,'order',id,JSON.stringify(metadata)]);
+  }
+  async create(p:AccessClaims,input:CreateOrderInput) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'orders.create.outlet');
+      const outlet=await c.query("SELECT id,currency FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,input.outletId]);
+      if(!outlet.rowCount) throw new NotFoundException('Active outlet not found');
+      const list=await c.query('SELECT pl.id,pl.currency FROM price_lists pl JOIN outlet_price_lists opl ON opl.tenant_id=pl.tenant_id AND opl.price_list_id=pl.id WHERE pl.tenant_id=$1 AND pl.id=$2 AND opl.outlet_id=$3 AND pl.is_active=true',[p.tenantId,input.priceListId,input.outletId]);
+      if(!list.rowCount) throw new BadRequestException('Active price list is not assigned to this outlet');
+      await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',[input.outletId]);
+      const numberResult=await c.query('SELECT COALESCE(MAX(order_number),0)+1 AS next_number FROM orders WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,input.outletId]);
+      const orderNumber=Number(numberResult.rows[0].next_number);
+      const orderId=randomUUID();
+      let subtotalPaise=0;
+      const prepared:Array<{id:string;productId:string;variantId:string|null;name:string;sku:string|null;quantity:number;pricePaise:number;linePaise:number;notes?:string}>=[];
+      for(let i=0;i<input.lines.length;i++){
+        const line=input.lines[i]; if(!line) throw new BadRequestException('Order line is missing');
+        const result=await c.query(
+          `SELECT p.id,p.name,p.sku,COALESCE(v.name,p.name) AS item_name,pp.amount::numeric AS unit_price
+             FROM products p
+             LEFT JOIN product_variants v ON v.tenant_id=p.tenant_id AND v.product_id=p.id AND v.id=$4 AND v.is_active=true
+             JOIN product_prices pp ON pp.tenant_id=p.tenant_id AND pp.product_id=p.id AND pp.price_list_id=$3
+              AND pp.variant_id IS NOT DISTINCT FROM $4 AND pp.valid_from<=now() AND (pp.valid_to IS NULL OR pp.valid_to>now())
+            WHERE p.tenant_id=$1 AND p.id=$2 AND p.is_active=true ORDER BY pp.valid_from DESC LIMIT 1`,
+          [p.tenantId,line.productId,input.priceListId,line.variantId??null]);
+        if(!result.rowCount) throw new BadRequestException(`No active price or product found for line ${i+1}`);
+        const row=result.rows[0]; const pricePaise=Math.round(Number(row.unit_price)*100);
+        const linePaise=Math.round(pricePaise*line.quantity); subtotalPaise+=linePaise;
+        prepared.push({id:randomUUID(),productId:row.id,variantId:line.variantId??null,name:row.item_name,sku:row.sku,quantity:line.quantity,pricePaise,linePaise,notes:line.notes});
+      }
+      const subtotal=money(subtotalPaise/100);
+      await c.query(
+        `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,order_type,table_label,customer_name,customer_phone,currency,subtotal,tax_total,grand_total,notes,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,0,$11,$12,$13)`,
+        [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,input.notes??null,p.sub]);
+      for(let i=0;i<prepared.length;i++){
+        const item=prepared[i]; if(!item) continue;
+        await c.query('INSERT INTO order_items(id,tenant_id,order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_price,line_total,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[item.id,p.tenantId,orderId,i+1,item.productId,item.variantId,item.name,item.sku,item.quantity.toFixed(4),money(item.pricePaise/100),money(item.linePaise/100),item.notes??null]);
+      }
+      const ticketNumber=orderNumber;
+      const ticket=await c.query("INSERT INTO kitchen_tickets(tenant_id,outlet_id,order_id,ticket_number,status) VALUES($1,$2,$3,$4,'queued') RETURNING id,ticket_number,status,created_at",[p.tenantId,input.outletId,orderId,ticketNumber]);
+      for(const item of prepared) await c.query("INSERT INTO kitchen_ticket_items(tenant_id,ticket_id,order_item_id,product_name,quantity,notes) VALUES($1,$2,$3,$4,$5,$6)",[p.tenantId,ticket.rows[0].id,item.id,item.name,item.quantity.toFixed(4),item.notes??null]);
+      await this.audit(c,p,'pos.order.created',orderId,{orderNumber,lineCount:prepared.length,kitchenTicketId:ticket.rows[0].id});
+      return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxTotal:'0.00',grandTotal:subtotal,currency:list.rows[0].currency},items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100)})),kitchenTicket:ticket.rows[0]};
+    });
+  }
+  async list(p:AccessClaims,outletId:string) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'orders.view.assigned_outlets');
+      const outlet=await c.query('SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2',[p.tenantId,outletId]);
+      if(!outlet.rowCount) throw new NotFoundException('Outlet not found');
+      const rows=await c.query('SELECT o.id,o.order_number,o.order_type,o.status,o.customer_name,o.subtotal,o.tax_total,o.grand_total,o.currency,o.created_at,kt.id AS kitchen_ticket_id,kt.ticket_number,kt.status AS kitchen_status FROM orders o LEFT JOIN kitchen_tickets kt ON kt.tenant_id=o.tenant_id AND kt.order_id=o.id WHERE o.tenant_id=$1 AND o.outlet_id=$2 ORDER BY o.created_at DESC LIMIT 100',[p.tenantId,outletId]);
+      return {orders:rows.rows};
+    });
+  }
+  async updateStatus(p:AccessClaims,orderId:string,status:'preparing'|'ready'|'served'|'completed'|'cancelled') {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'orders.update.assigned_outlets');
+      const found=await c.query('SELECT id,status FROM orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,orderId]);
+      if(!found.rowCount) throw new NotFoundException('Order not found');
+      const current=found.rows[0].status as string;
+      const transitions:Record<string,string[]>={placed:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['served','cancelled'],served:['completed'],completed:[],cancelled:[]};
+      if(!transitions[current]?.includes(status)) throw new ConflictException(`Invalid order status transition: ${current} → ${status}`);
+      const updated=await c.query('UPDATE orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,updated_at',[p.tenantId,orderId,status]);
+      const kitchenStatus=status==='preparing'?'preparing':status==='ready'?'ready':status==='served'?'served':status==='cancelled'?'cancelled':null;
+      if(kitchenStatus) await c.query('UPDATE kitchen_tickets SET status=$3,updated_at=now() WHERE tenant_id=$1 AND order_id=$2',[p.tenantId,orderId,kitchenStatus]);
+      await this.audit(c,p,'pos.order.status_changed',orderId,{from:current,to:status});
+      return {order:updated.rows[0]};
+    });
+  }
+  async recordPayment(p:AccessClaims,orderId:string,input:{outletId:string;method:'cash'|'upi'|'card'|'bank_transfer'|'other';amount:number;reference?:string;idempotencyKey:string}) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'payments.record.outlet');
+      const existing=await c.query('SELECT * FROM payments WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,input.outletId,input.idempotencyKey]);
+      if(existing.rowCount) {
+        if(existing.rows[0].order_id!==orderId) throw new ConflictException('Idempotency key was already used for another order');
+        return {payment:existing.rows[0],replayed:true};
+      }
+      const order=await c.query('SELECT id,outlet_id,grand_total,currency,status FROM orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,orderId]);
+      if(!order.rowCount||order.rows[0].outlet_id!==input.outletId) throw new NotFoundException('Order not found for this outlet');
+      if(['cancelled','completed'].includes(order.rows[0].status)) throw new ConflictException('Cannot record payment for a closed order');
+      const paid=await c.query("SELECT COALESCE(SUM(amount),0)::numeric AS amount FROM payments WHERE tenant_id=$1 AND order_id=$2 AND status='recorded'",[p.tenantId,orderId]);
+      const remaining=Number(order.rows[0].grand_total)-Number(paid.rows[0].amount);
+      if(input.amount>remaining+0.00001) throw new BadRequestException('Payment exceeds the outstanding order balance');
+      const result=await c.query("INSERT INTO payments(tenant_id,outlet_id,order_id,method,amount,currency,reference,idempotency_key,recorded_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'recorded') RETURNING id,method,status,amount,currency,reference,recorded_at",[p.tenantId,input.outletId,orderId,input.method,input.amount.toFixed(2),order.rows[0].currency,input.reference??null,input.idempotencyKey,p.sub]);
+      await this.audit(c,p,'pos.payment.recorded',result.rows[0].id,{orderId,method:input.method,amount:input.amount});
+      return {payment:result.rows[0],replayed:false};
+    });
+  }
+}
