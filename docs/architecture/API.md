@@ -6,18 +6,22 @@ Use REST/JSON for commands/queries; OpenAPI 3.x; WebSockets for POS/KDS events; 
 
 Tenant selection may be requested by the client only among memberships already authorized by the server. Outlet scope is checked per request.
 
-## API domains
-/auth, /platform/tenants, /platform/plans, /platform/subscriptions, /organizations, /brands, /outlets, /users, /roles, /permissions, /catalog, /tables, /orders, /pos, /invoices, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /purchases, /vendors, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
+## Implemented API contracts
+- POST /auth/register — creates a restaurant tenant, organization, first outlet and owner account.
+- POST /auth/login — email/password login.
+- POST /auth/refresh — rotates a refresh token.
+- POST /auth/logout — revokes the supplied refresh token.
+- GET /auth/me — returns authenticated identity and active tenant claims.
+- GET /auth/tenants — lists the authenticated user's active restaurant memberships.
+- POST /auth/switch-tenant — issues a new session for a tenant where the user has active membership.
+- GET /onboarding/outlets — permission-checked outlet list.
+- POST /onboarding/outlets — permission-checked outlet creation.
+- GET /health — API liveness.
 
-## Initial implemented contracts
-- POST /auth/register
-- POST /auth/login
-- POST /auth/refresh
-- POST /auth/logout
-- GET /auth/me
-- GET /health
+## Planned API domains
+/platform/tenants, /platform/plans, /platform/subscriptions, /organizations, /brands, /users, /roles, /permissions, /catalog, /tables, /orders, /pos, /invoices, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /purchases, /vendors, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
 
-All other endpoints are planned until implemented with DTO validation, tests and authorization scopes.
+These planned domains are not implemented until DTO validation, tests and authorization scopes are present.
 
 ## Event envelope
 ```json
