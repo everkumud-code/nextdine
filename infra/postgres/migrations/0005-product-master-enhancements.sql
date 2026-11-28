@@ -78,6 +78,20 @@ BEGIN
 END $$;
 
 INSERT INTO permissions(code,description) VALUES
+ ('catalog.categories.manage.tenant','Manage tenant product categories'),
+ ('catalog.units.manage.tenant','Manage tenant measurement units'),
+ ('catalog.variants.manage.tenant','Manage tenant product variants')
+ON CONFLICT(code) DO NOTHING;
+
+INSERT INTO role_permissions(tenant_id,role_id,permission_code)
+SELECT r.tenant_id,r.id,p.code
+FROM roles r
+CROSS JOIN permissions p
+WHERE r.code='owner' AND r.is_system=true
+  AND p.code IN ('catalog.categories.manage.tenant','catalog.units.manage.tenant','catalog.variants.manage.tenant')
+ON CONFLICT DO NOTHING;
+
+INSERT INTO permissions(code,description) VALUES
  ('catalog.barcodes.manage.tenant','Manage tenant product barcodes'),
  ('catalog.pricing.manage.tenant','Manage tenant price lists and discounts')
 ON CONFLICT(code) DO NOTHING;
