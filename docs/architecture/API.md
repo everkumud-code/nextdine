@@ -33,6 +33,9 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /billing/invoices/:invoiceId — read invoice header, item snapshots and tax summary.
 - Invoice place-of-supply state is explicitly supplied by a merchant/accountant; the API does not infer statutory place of supply from the billing address.
 - All resource UUID path parameters are validated before reaching PostgreSQL.
+- GET /orders/:orderId — retrieve order details, line items and recorded payments.
+- GET /kitchen/tickets?outletId=:id — retrieve the active outlet kitchen queue with item snapshots.
+- PATCH /kitchen/tickets/:ticketId/status — advance a kitchen ticket through queued → preparing → ready → served, or cancel it; updates linked order and ticket-item statuses.
 - POST /orders — create an outlet order using server-resolved active price-list prices and create a linked kitchen ticket.
 - GET /orders?outletId=:id — list recent outlet orders and kitchen ticket state.
 - PATCH /orders/:orderId/status — enforce the order lifecycle (placed → preparing → ready → served → completed; cancellation is restricted to open states).
