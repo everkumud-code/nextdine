@@ -14,8 +14,8 @@ Last updated: 2026-11-28
 - Permission-checked outlet listing and creation endpoints.
 - Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variants, barcode registration/listing/lookup, price lists/product prices and discounts read APIs, outlet price-list assignment.
 - Catalog route UUID validation, non-empty product patch validation, audit-logged product lifecycle changes, and a database uniqueness constraint for one primary barcode per product.
-- Six PostgreSQL migrations verified by clean-database CI.
-- PostgreSQL migration CI verifies all five migrations and forced RLS on tenant-owned tables.
+- Seven PostgreSQL migrations verified by clean-database CI.
+- PostgreSQL migration CI verifies all seven migrations and forced RLS on tenant-owned tables.
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
 - CI workflow configured to install dependencies and compile the API.
@@ -39,7 +39,7 @@ Last updated: 2026-11-28
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated unit/integration tests for authentication and tenant isolation.
-- Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
+- Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.\n- Automated end-to-end business-flow tests for catalog and GST calculations; GST profile management is implemented, but invoice-level tax calculation is not yet implemented.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
