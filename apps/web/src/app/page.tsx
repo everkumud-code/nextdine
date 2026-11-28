@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, CalendarDays, Check, ChevronDown, CircleHelp, Clock3, CreditCard, Grid2X2, LayoutDashboard, Menu, Minus, Plus, Search, Settings, ShoppingBag, ShoppingCart, SlidersHorizontal, Sparkles, Tag, Utensils, Users, Wallet, X } from 'lucide-react';
 
 type Product = { id:number; name:string; category:string; price:number; emoji:string; description:string };
@@ -20,7 +21,7 @@ const products:Product[]=[
 {id:12,name:'Gulab Jamun',category:'Desserts',price:99,emoji:'🍮',description:'Two pieces · Warm'},
 ];
 const money=(n:number)=>`₹${n.toLocaleString('en-IN',{maximumFractionDigits:2})}`;
-const nav=[{label:'Overview',icon:LayoutDashboard},{label:'Point of Sale',icon:ShoppingCart},{label:'Orders',icon:ShoppingBag},{label:'Menu & Items',icon:Utensils},{label:'Inventory',icon:Grid2X2},{label:'Customers',icon:Users},{label:'Reports',icon:Activity}];
+const nav=[{label:'Overview',icon:LayoutDashboard},{label:'Point of Sale',icon:ShoppingCart},{label:'Orders',icon:ShoppingBag},{label:'Kitchen Display',icon:Utensils},{label:'Menu & Items',icon:Utensils},{label:'Inventory',icon:Grid2X2},{label:'Customers',icon:Users},{label:'Reports',icon:Activity}];
 export default function Home(){
  const [category,setCategory]=useState('All items'); const [query,setQuery]=useState(''); const [cart,setCart]=useState<CartLine[]>([]); const [orderType,setOrderType]=useState('Dine in'); const [payment,setPayment]=useState('UPI'); const [toast,setToast]=useState(''); const [activeNav,setActiveNav]=useState('Point of Sale'); const [discount,setDiscount]=useState(0);
  const categories=['All items','Starters','Main Course','Pizza','Beverages','Desserts'];
@@ -32,7 +33,7 @@ export default function Home(){
  const checkout=()=>{if(!cart.length){notify('Add items to the order first.');return;}notify(`Demo order placed · ${money(total)} · ${payment}`);setCart([]);setDiscount(0)};
  return <div className="shell">
   <aside className="sidebar"><div className="brand"><div className="brand-mark">N</div><div><div className="brand-name">NextDine</div><div className="brand-sub">Restaurant OS</div></div></div>
-   <div><div className="nav-label">WORKSPACE</div><div className="nav-list">{nav.map(item=><button key={item.label} className={`nav-item ${activeNav===item.label?'active':''}`} onClick={()=>{setActiveNav(item.label);if(item.label!=='Point of Sale')notify(`${item.label} workspace is planned for the next module.`)}}><item.icon size={17}/>{item.label}{item.label==='Orders'&&<span style={{marginLeft:'auto',fontSize:10,background:'#edf2ed',padding:'3px 7px',borderRadius:8}}>4</span>}</button>)}</div></div>
+   <div><div className="nav-label">WORKSPACE</div><div className="nav-list">{nav.map(item=>item.label==='Kitchen Display'?<Link key={item.label} href="/kds" className="nav-item"><item.icon size={17}/>{item.label}</Link>:<button key={item.label} className={`nav-item ${activeNav===item.label?'active':''}`} onClick={()=>{setActiveNav(item.label);if(item.label!=='Point of Sale')notify(`${item.label} workspace is planned for the next module.`)}}><item.icon size={17}/>{item.label}{item.label==='Orders'&&<span style={{marginLeft:'auto',fontSize:10,background:'#edf2ed',padding:'3px 7px',borderRadius:8}}>4</span>}</button>)}</div></div>
    <div><div className="nav-label">PREFERENCES</div><div className="nav-list"><button className="nav-item" onClick={()=>notify('Settings module is coming next.')}><Settings size={17}/>Settings</button><button className="nav-item" onClick={()=>notify('Help centre is coming next.')}><CircleHelp size={17}/>Help & Support</button></div></div>
    <div className="sidebar-bottom"><div className="outlet-card"><div className="outlet-label">Current outlet</div><div className="outlet-name">Anovia Restaurant</div><div className="outlet-status"><span className="dot"/> POS terminal online</div><div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginTop:13,fontSize:10,color:'#758078'}}>Ranchi, Jharkhand <ChevronDown size={13}/></div></div><div style={{padding:'16px 12px 0',fontSize:10,color:'#a0aaa2'}}>NextDine v0.1 · Preview</div></div>
   </aside>
