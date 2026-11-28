@@ -37,13 +37,15 @@ jobs:
           fi
       - name: Validate JSON manifests
         run: |
-          node -e "for (const f of ['package.json','apps/api/package.json']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
+          node -e "for (const f of ['package.json','apps/api/package.json','apps/web/package.json']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Build API
         run: pnpm --filter @nextdine/api build
       - name: Test GST calculator
         run: pnpm --filter @nextdine/api test:tax
+      - name: Build NextDine web workspace
+        run: pnpm --filter @nextdine/web build
       - name: Prepare migration role
         env:
           PGPASSWORD: ci-only-password
