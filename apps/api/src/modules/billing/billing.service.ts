@@ -104,10 +104,10 @@ export class BillingService {
         );
         if (!priced.rowCount) throw new BadRequestException(`No active price or product/variant not found for line ${index+1}`);
         const item=priced.rows[0];
-        if (line.variantId && !item.effective_tax_profile_id && item.tax_type) {
-          // A product-level profile may be intentionally inherited; no action required.
+        if (!item.effective_tax_profile_id || !item.tax_type) {
+          throw new BadRequestException(`Assign an explicit GST/exempt/non-GST tax profile to product line ${index+1}`);
         }
-        const taxType=(item.tax_type??'non_gst') as 'gst'|'exempt'|'non_gst';
+        const taxType=item.tax_type as 'gst'|'exempt'|'non_gst';
         const gstRate=Number(item.gst_rate??0);
         const cessRate=Number(item.cess_rate??0);
         const calc=calculateGst({
@@ -129,7 +129,7 @@ export class BillingService {
             cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax,line_total
           ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
           [p.tenantId,invoiceId,index+1,item.id,line.variantId??null,item.item_name,item.sku,
-            item.hsn_code,money( Math.round(line.quantity*10000) / 10000),money(calc.unitPricePaise),
+            item.hsn_code,line.quantity.toFixed(4),money(calc.unitPricePaise),
             money(calc.grossBeforeTaxPaise),money(calc.taxableValuePaise),taxType,gstRate,cessRate,
             money(calc.cgstPaise),money(calc.sgstPaise),money(calc.igstPaise),money(calc.cessPaise),
             money(calc.totalTaxPaise),money(calc.totalPaise)],
