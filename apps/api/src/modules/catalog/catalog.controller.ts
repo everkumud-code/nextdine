@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AccessTokenGuard } from '../auth/access-token.guard';
@@ -10,6 +10,7 @@ const schemas = {
   category: z.object({ name: z.string().trim().min(2).max(120), parentId: uuid.nullable().optional() }),
   unit: z.object({ code: z.string().trim().min(1).max(16).transform(v => v.toUpperCase()), name: z.string().trim().min(1).max(64), precisionScale: z.number().int().min(0).max(6).default(3) }),
   product: z.object({ name: z.string().trim().min(2).max(180), categoryId: uuid.nullable().optional(), baseUnitId: uuid.nullable().optional(), sku: z.string().trim().max(64).nullable().optional(), description: z.string().trim().max(2000).nullable().optional(), foodType: z.enum(['veg','non_veg','egg','other']).default('other'), hsnCode: z.string().trim().max(16).nullable().optional(), isInventoryTracked: z.boolean().default(false) }),
+  productPatch: z.object({ name: z.string().trim().min(2).max(180).optional(), categoryId: uuid.nullable().optional(), baseUnitId: uuid.nullable().optional(), sku: z.string().trim().max(64).nullable().optional(), description: z.string().trim().max(2000).nullable().optional(), foodType: z.enum(['veg','non_veg','egg','other']).optional(), hsnCode: z.string().trim().max(16).nullable().optional(), isInventoryTracked: z.boolean().optional() }).strict().refine(v => Object.keys(v).length > 0, 'At least one field is required'),
   variant: z.object({ name: z.string().trim().min(1).max(120), sku: z.string().trim().max(64).nullable().optional(), portionQuantity: z.number().positive().optional(), packQuantity: z.number().positive().optional(), packUnitId: uuid.nullable().optional() }),
   barcode: z.object({ barcode: z.string().trim().min(1).max(128), variantId: uuid.nullable().optional(), symbology: z.enum(['code128','ean13','ean8','upca','qr']).default('code128'), isPrimary: z.boolean().default(false) }),
   priceList: z.object({ name: z.string().trim().min(2).max(120), channel: z.enum(['pos','online','delivery','takeaway']).default('pos'), currency: z.string().trim().length(3).default('INR').transform(v => v.toUpperCase()) }),
@@ -31,17 +32,30 @@ export class CatalogController {
     if (!result.success) throw new BadRequestException({ code: 'VALIDATION_ERROR', issues: result.error.issues });
     return result.data as z.output<S>;
   }
+  private id(value: string, field: string): string {
+    const result = uuid.safeParse(value);
+    if (!result.success) throw new BadRequestException({ code: 'INVALID_ID', field });
+    return result.data;
+  }
   @Get('categories') categories(@Req() req: Request & { user?: AccessClaims }) { return this.catalog.listCategories(this.principal(req)); }
   @Post('categories') createCategory(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createCategory(this.principal(req), this.parse(schemas.category, body)); }
   @Get('units') units(@Req() req: Request & { user?: AccessClaims }) { return this.catalog.listUnits(this.principal(req)); }
   @Post('units') createUnit(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createUnit(this.principal(req), this.parse(schemas.unit, body)); }
   @Get('products') products(@Req() req: Request & { user?: AccessClaims }, @Query('search') search?: string) { return this.catalog.listProducts(this.principal(req), search?.trim().slice(0,100) || null); }
   @Post('products') createProduct(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createProduct(this.principal(req), this.parse(schemas.product, body)); }
-  @Post('products/:productId/variants') createVariant(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string, @Body() body: unknown) { return this.catalog.createVariant(this.principal(req), id, this.parse(schemas.variant, body)); }
-  @Post('products/:productId/barcodes') createBarcode(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string, @Body() body: unknown) { return this.catalog.createBarcode(this.principal(req), id, this.parse(schemas.barcode, body)); }
+  @Get('products/:productId') product(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string) { return this.catalog.getProduct(this.principal(req), this.id(id,'productId')); }
+  @Patch('products/:productId') updateProduct(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string, @Body() body: unknown) { return this.catalog.updateProduct(this.principal(req), this.id(id,'productId'), this.parse(schemas.productPatch, body)); }
+  @Post('products/:productId/archive') archiveProduct(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string) { return this.catalog.archiveProduct(this.principal(req), this.id(id,'productId')); }
+  @Get('products/:productId/variants') variants(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string) { return this.catalog.listVariants(this.principal(req), this.id(id,'productId')); }
+  @Post('products/:productId/variants') createVariant(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string, @Body() body: unknown) { return this.catalog.createVariant(this.principal(req), this.id(id,'productId'), this.parse(schemas.variant, body)); }
+  @Get('products/:productId/barcodes') barcodes(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string) { return this.catalog.listBarcodes(this.principal(req), this.id(id,'productId')); }
+  @Post('products/:productId/barcodes') createBarcode(@Req() req: Request & { user?: AccessClaims }, @Param('productId') id: string, @Body() body: unknown) { return this.catalog.createBarcode(this.principal(req), this.id(id,'productId'), this.parse(schemas.barcode, body)); }
   @Get('barcodes/:barcode') lookupBarcode(@Req() req: Request & { user?: AccessClaims }, @Param('barcode') barcode: string) { return this.catalog.lookupBarcode(this.principal(req), barcode); }
+  @Get('price-lists') priceLists(@Req() req: Request & { user?: AccessClaims }) { return this.catalog.listPriceLists(this.principal(req)); }
   @Post('price-lists') createPriceList(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createPriceList(this.principal(req), this.parse(schemas.priceList, body)); }
-  @Post('price-lists/:priceListId/prices') setPrice(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.setPrice(this.principal(req), id, this.parse(schemas.price, body)); }
-  @Post('price-lists/:priceListId/outlets/:outletId') assignPriceList(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') priceListId: string, @Param('outletId') outletId: string, @Body() body: unknown) { return this.catalog.assignPriceList(this.principal(req), priceListId, outletId, this.parse(schemas.outletPriceList, body)); }
-  @Post('price-lists/:priceListId/discounts') createDiscount(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.createDiscount(this.principal(req), id, this.parse(schemas.discount, body)); }
+  @Get('price-lists/:priceListId/prices') prices(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Query('productId') productId?: string) { return this.catalog.listPrices(this.principal(req), this.id(id,'priceListId'), productId ? this.id(productId,'productId') : null); }
+  @Post('price-lists/:priceListId/prices') setPrice(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.setPrice(this.principal(req), this.id(id,'priceListId'), this.parse(schemas.price, body)); }
+  @Get('price-lists/:priceListId/discounts') discounts(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string) { return this.catalog.listDiscounts(this.principal(req), this.id(id,'priceListId')); }
+  @Post('price-lists/:priceListId/outlets/:outletId') assignPriceList(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') priceListId: string, @Param('outletId') outletId: string, @Body() body: unknown) { return this.catalog.assignPriceList(this.principal(req), this.id(priceListId,'priceListId'), this.id(outletId,'outletId'), this.parse(schemas.outletPriceList, body)); }
+  @Post('price-lists/:priceListId/discounts') createDiscount(@Req() req: Request & { user?: AccessClaims }, @Param('priceListId') id: string, @Body() body: unknown) { return this.catalog.createDiscount(this.principal(req), this.id(id,'priceListId'), this.parse(schemas.discount, body)); }
 }
