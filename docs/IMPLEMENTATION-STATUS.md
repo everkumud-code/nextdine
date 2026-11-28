@@ -12,6 +12,9 @@ Last updated: 2026-11-28
 - Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
+- Tenant-scoped Product Master APIs for categories, units, product creation/search, variants, barcode registration/lookup and price lists/product prices.
+- PostgreSQL migration CI verifies all five migrations and forced RLS on tenant-owned tables.
+- Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
 - CI workflow configured to install dependencies and compile the API.
 
@@ -34,7 +37,7 @@ Last updated: 2026-11-28
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated unit/integration tests for authentication and tenant isolation.
-- Product/category APIs, POS, KOT/KDS, payments, delivery and subscription billing.
+- Product update/archive APIs, bulk import, outlet price-list assignment, discount administration, POS, KOT/KDS, payments, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
