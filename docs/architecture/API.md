@@ -36,7 +36,7 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /orders/:orderId — retrieve order details, line items and recorded payments.
 - GET /kitchen/tickets?outletId=:id — retrieve the active outlet kitchen queue with item snapshots.
 - PATCH /kitchen/tickets/:ticketId/status — advance a kitchen ticket through queued → preparing → ready → served, or cancel it; updates linked order and ticket-item statuses.
-- POST /orders — create an outlet order using server-resolved active price-list prices and create a linked kitchen ticket.
+- POST /orders — create an outlet order using server-resolved active price-list prices, explicit place-of-supply state and basis, configured product GST profiles, calculated tax snapshots and a linked kitchen ticket.
 - GET /orders?outletId=:id — list recent outlet orders and kitchen ticket state.
 - PATCH /orders/:orderId/status — enforce the order lifecycle (placed → preparing → ready → served → completed; cancellation is restricted to open states).
 - POST /orders/:orderId/payments — record cash/UPI/card/bank-transfer payment entries with required Idempotency-Key, outstanding-balance checks and replay protection. This records a merchant-entered payment; it does not verify or capture funds through a payment provider.
