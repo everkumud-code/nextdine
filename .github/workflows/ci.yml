@@ -1,0 +1,32 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  repository-hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check tracked environment files
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "A non-example environment file is tracked."
+            exit 1
+          fi
+      - name: Validate JSON manifests
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          for p in pathlib.Path('.').rglob('package.json'):
+              json.loads(p.read_text())
+              print('valid:', p)
+          PY
+      - name: Check architecture docs
+        run: |
+          test -f README.md
+          test -f docs/architecture/TENANCY-AND-SECURITY.md
+          test -f docs/architecture/DATABASE.md
