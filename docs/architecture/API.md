@@ -16,6 +16,12 @@ Tenant selection may be requested by the client only among memberships already a
 - POST /auth/switch-tenant — issues a new session for a tenant where the user has active membership.
 - GET /onboarding/outlets — permission-checked outlet list.
 - POST /onboarding/outlets — permission-checked outlet creation.
+- GET /catalog/categories and POST /catalog/categories — tenant-scoped category hierarchy.
+- GET /catalog/units and POST /catalog/units — measurement units and precision.
+- GET /catalog/products?search= and POST /catalog/products — product master listing and creation.
+- POST /catalog/products/:productId/variants — pack/portion variants.
+- POST /catalog/products/:productId/barcodes and GET /catalog/barcodes/:barcode — barcode registration and lookup.
+- POST /catalog/price-lists and POST /catalog/price-lists/:priceListId/prices — channel price lists and product prices.
 - GET /health — API liveness.
 
 ## Planned API domains
