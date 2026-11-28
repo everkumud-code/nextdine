@@ -17,6 +17,7 @@ const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 const refreshSchema = z.object({ refreshToken: z.string().min(40).max(512) });
+const tenantSchema = z.object({ tenantId: z.string().uuid() });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const result = schema.safeParse(body);
@@ -37,6 +38,21 @@ export class AuthController {
   login(@Body() body: unknown) {
     const input = parse(loginSchema, body);
     return this.auth.login(input.email, input.password);
+  }
+
+  @Get('tenants')
+  @UseGuards(AccessTokenGuard)
+  tenants(@Req() request: Request & { user?: AccessClaims }) {
+    if (!request.user) throw new UnauthorizedException();
+    return this.auth.listTenants(request.user.sub);
+  }
+
+  @Post('switch-tenant')
+  @UseGuards(AccessTokenGuard)
+  switchTenant(@Req() request: Request & { user?: AccessClaims }, @Body() body: unknown) {
+    if (!request.user) throw new UnauthorizedException();
+    const input = parse(tenantSchema, body);
+    return this.auth.switchTenant(request.user.sub, input.tenantId);
   }
 
   @Post('refresh')
