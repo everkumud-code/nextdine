@@ -47,6 +47,8 @@ jobs:
           PGPASSWORD: ci-only-password
         run: |
           psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS pgcrypto;
+          CREATE EXTENSION IF NOT EXISTS citext;
           CREATE ROLE nextdine_migrator LOGIN PASSWORD 'ci-migrator-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
           GRANT CONNECT ON DATABASE nextdine TO nextdine_migrator;
           GRANT USAGE, CREATE ON SCHEMA public TO nextdine_migrator;
