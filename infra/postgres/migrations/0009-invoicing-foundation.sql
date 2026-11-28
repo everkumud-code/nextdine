@@ -110,21 +110,32 @@ END $$;
 CREATE OR REPLACE FUNCTION prevent_issued_invoice_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE parent_status text;
+DECLARE parent_tenant uuid;
+DECLARE parent_invoice uuid;
 BEGIN
   IF TG_TABLE_NAME = 'invoices' THEN
     IF OLD.status IN ('issued','void') THEN
       RAISE EXCEPTION 'Issued or void invoices are immutable; use a credit note or void workflow';
     END IF;
+    IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
     RETURN NEW;
   END IF;
 
+  IF TG_OP = 'DELETE' THEN
+    parent_tenant := OLD.tenant_id;
+    parent_invoice := OLD.invoice_id;
+  ELSE
+    parent_tenant := NEW.tenant_id;
+    parent_invoice := NEW.invoice_id;
+  END IF;
+
   SELECT status INTO parent_status FROM invoices
-   WHERE tenant_id = COALESCE(NEW.tenant_id, OLD.tenant_id)
-     AND id = COALESCE(NEW.invoice_id, OLD.invoice_id);
+   WHERE tenant_id = parent_tenant AND id = parent_invoice;
   IF parent_status IN ('issued','void') THEN
     RAISE EXCEPTION 'Issued or void invoice lines are immutable';
   END IF;
-  RETURN COALESCE(NEW, OLD);
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
 END $$;
 
 CREATE TRIGGER trg_invoice_immutable
