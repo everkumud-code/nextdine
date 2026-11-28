@@ -82,6 +82,7 @@ export class BillingService {
 
       for (let index=0; index<input.lines.length; index++) {
         const line=input.lines[index];
+        if (!line) throw new BadRequestException('Invoice line is missing');
         const priced = await c.query(
           `SELECT p.id,p.name,p.sku,COALESCE(p.hsn_code,tp.hsn_sac_code) AS hsn_sac_code,p.tax_profile_id,
                   COALESCE(v.tax_profile_id,p.tax_profile_id) AS effective_tax_profile_id,
