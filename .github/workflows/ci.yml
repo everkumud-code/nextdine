@@ -79,7 +79,7 @@ jobs:
           BEGIN;
           SET LOCAL ROLE nextdine_rls_tester;
           SELECT set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
-          DO \$\$
+          DO $body$
           DECLARE visible_count integer;
           BEGIN
             SELECT count(*) INTO visible_count FROM products;
@@ -93,7 +93,7 @@ jobs:
             EXCEPTION WHEN insufficient_privilege THEN
               NULL;
             END;
-          END \$\$;
+          END $body$;
           ROLLBACK;
           SQL
       - name: Check architecture docs
