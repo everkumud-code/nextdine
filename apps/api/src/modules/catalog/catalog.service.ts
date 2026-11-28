@@ -12,6 +12,7 @@ type VariantInput = { name: string; sku?: string | null; portionQuantity?: numbe
 type BarcodeInput = { barcode: string; variantId?: string | null; symbology: string; isPrimary: boolean };
 type PriceListInput = { name: string; channel: string; currency: string };
 type PriceInput = { productId: string; variantId?: string | null; amount: number; validFrom?: string; validTo?: string | null };
+type DiscountInput = { productId: string; variantId?: string | null; discountType: 'percentage'|'fixed'; discountValue: number; validFrom?: string; validTo?: string | null };
 
 @Injectable()
 export class CatalogService {
@@ -40,5 +41,33 @@ export class CatalogService {
   async createBarcode(p:AccessClaims,productId:string,i:BarcodeInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.barcodes.manage.tenant');await this.exists(c,'products',productId,p.tenantId);if(i.variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Variant not found for this product');}if(i.isPrimary)await c.query('UPDATE product_barcodes SET is_primary=false WHERE tenant_id=$1 AND product_id=$2',[p.tenantId,productId]);const id=randomUUID();const r=await c.query('INSERT INTO product_barcodes(id,tenant_id,product_id,variant_id,barcode,symbology,is_primary) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,product_id,variant_id,barcode,symbology,is_primary',[id,p.tenantId,productId,i.variantId??null,i.barcode,i.symbology,i.isPrimary]);await this.audit(c,p,'catalog.barcode.created','product_barcode',id,{barcode:i.barcode});return {barcode:r.rows[0]};}));}
   async lookupBarcode(p:AccessClaims,barcode:string){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.products.view.tenant');const r=await c.query('SELECT b.barcode,b.symbology,b.is_primary,p.id AS product_id,p.sku,p.name AS product_name,p.food_type,v.id AS variant_id,v.sku AS variant_sku,v.name AS variant_name,v.pack_quantity,v.pack_unit_id FROM product_barcodes b JOIN products p ON p.tenant_id=b.tenant_id AND p.id=b.product_id LEFT JOIN product_variants v ON v.tenant_id=b.tenant_id AND v.id=b.variant_id WHERE b.tenant_id=$1 AND b.barcode=$2 AND p.is_active=true',[p.tenantId,barcode]);if(!r.rowCount)throw new NotFoundException('Barcode not found');return {item:r.rows[0]};});}
   async createPriceList(p:AccessClaims,i:PriceListInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.pricing.manage.tenant');const id=randomUUID();const r=await c.query('INSERT INTO price_lists(id,tenant_id,name,channel,currency) VALUES($1,$2,$3,$4,$5) RETURNING id,name,channel,currency,is_active',[id,p.tenantId,i.name,i.channel,i.currency]);await this.audit(c,p,'catalog.price_list.created','price_list',id,{name:i.name,channel:i.channel});return {priceList:r.rows[0]};}));}
+  async assignPriceList(p:AccessClaims,priceListId:string,outletId:string,i:{isDefault:boolean}){
+    return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.pricing.manage.tenant');
+      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      const outlet=await c.query('SELECT id FROM outlets WHERE id=$1 AND tenant_id=$2',[outletId,p.tenantId]);
+      if(!outlet.rowCount)throw new NotFoundException('Outlet not found');
+      if(i.isDefault)await c.query('UPDATE outlet_price_lists SET is_default=false WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
+      const id=randomUUID();
+      const r=await c.query('INSERT INTO outlet_price_lists(id,tenant_id,outlet_id,price_list_id,is_default) VALUES($1,$2,$3,$4,$5) RETURNING id,outlet_id,price_list_id,is_default',[id,p.tenantId,outletId,priceListId,i.isDefault]);
+      await this.audit(c,p,'catalog.price_list.assigned','outlet_price_list',id,{outletId,priceListId,isDefault:i.isDefault});
+      return {assignment:r.rows[0]};
+    }));
+  }
+  async createDiscount(p:AccessClaims,priceListId:string,i:DiscountInput){
+    return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.pricing.manage.tenant');
+      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      await this.exists(c,'products',i.productId,p.tenantId);
+      if(i.variantId){
+        const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,i.productId,p.tenantId]);
+        if(!v.rowCount)throw new NotFoundException('Variant not found for this product');
+      }
+      const id=randomUUID();
+      const r=await c.query('INSERT INTO product_discounts(id,tenant_id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE($8::timestamptz,now()),$9) RETURNING id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to,is_active',[id,p.tenantId,priceListId,i.productId,i.variantId??null,i.discountType,i.discountValue,i.validFrom??null,i.validTo??null]);
+      await this.audit(c,p,'catalog.discount.created','product_discount',id,{productId:i.productId,discountType:i.discountType,discountValue:i.discountValue});
+      return {discount:r.rows[0]};
+    }));
+  }
   async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.pricing.manage.tenant');await this.exists(c,'price_lists',priceListId,p.tenantId);await this.exists(c,'products',i.productId,p.tenantId);if(i.variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,i.productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Variant not found for this product');}const id=randomUUID();const r=await c.query('INSERT INTO product_prices(id,tenant_id,price_list_id,product_id,variant_id,amount,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz,now()),$8) RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[id,p.tenantId,priceListId,i.productId,i.variantId??null,i.amount,i.validFrom??null,i.validTo??null]);await this.audit(c,p,'catalog.price.created','product_price',id,{productId:i.productId,amount:i.amount});return {price:r.rows[0]};});}
 }
