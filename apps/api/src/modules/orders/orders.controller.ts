@@ -7,6 +7,7 @@ import { OrdersService } from './orders.service';
 const uuid=z.string().uuid();
 const createSchema=z.object({
  outletId:uuid,priceListId:uuid,orderType:z.enum(['dine_in','takeaway','delivery']),
+ placeOfSupplyStateCode:z.string().regex(/^[0-9]{2}$/),placeOfSupplyBasis:z.enum(['accountant_confirmed','merchant_confirmed']),
  tableLabel:z.string().trim().max(40).optional(),customerName:z.string().trim().max(180).optional(),customerPhone:z.string().trim().max(24).optional(),notes:z.string().trim().max(1000).optional(),
  lines:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().positive().max(100000).multipleOf(0.0001),notes:z.string().trim().max(500).optional()})).min(1).max(200),
 }).strict();
