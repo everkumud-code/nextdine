@@ -6,29 +6,31 @@ Last updated: 2026-11-28
 - Independent NextDine brand and enterprise SaaS architecture documentation.
 - NestJS API bootstrap and health endpoint.
 - PostgreSQL platform, tenant, organization, outlet and catalog foundation migrations.
-- Tenant context helper using transaction-local PostgreSQL settings.
-- PostgreSQL RLS baseline for tenant-owned tables and self-membership lookup.
+- Transaction-local tenant/user context and PostgreSQL RLS baseline.
 - Email/password registration using Argon2id password hashing.
-- Access JWTs (15-minute expiry) and opaque rotating refresh tokens stored as SHA-256 hashes (30-day expiry).
-- Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permission assignments.
+- 15-minute access JWTs and opaque rotating refresh tokens stored as SHA-256 hashes (30-day expiry).
+- Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
+- Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
-- Local Docker Compose, separated local runtime/migrator roles and migration runner.
-- CI workflow that installs dependencies and compiles the API.
+- Local Docker Compose, separate runtime/migrator DB roles and migration runner.
+- CI workflow configured to install dependencies and compile the API.
 
-## API endpoints currently implemented
+## Implemented API endpoints
 - GET /api/v1/health
 - POST /api/v1/auth/register
 - POST /api/v1/auth/login
 - POST /api/v1/auth/refresh
 - POST /api/v1/auth/logout
 - GET /api/v1/auth/me
+- GET /api/v1/auth/tenants
+- POST /api/v1/auth/switch-tenant
 - GET /api/v1/onboarding/outlets
 - POST /api/v1/onboarding/outlets
 
 ## Not yet implemented — do not assume availability
 - Email verification delivery and verification endpoint.
 - SMS/WhatsApp OTP verification.
-- Password reset, MFA, social login and tenant switching.
+- Password reset, MFA and social login.
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated unit/integration tests for authentication and tenant isolation.
