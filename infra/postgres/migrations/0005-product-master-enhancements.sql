@@ -13,6 +13,8 @@ ALTER TABLE product_prices
   FOREIGN KEY (tenant_id,product_id,variant_id)
   REFERENCES product_variants(tenant_id,product_id,id);
 
+CREATE UNIQUE INDEX uq_product_variants_tenant_sku ON product_variants(tenant_id,sku) WHERE sku IS NOT NULL;
+
 CREATE TABLE product_barcodes (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   tenant_id uuid NOT NULL REFERENCES tenants(id),
