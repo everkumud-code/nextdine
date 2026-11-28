@@ -24,7 +24,7 @@ const invoiceDraftSchema = z.object({
   lines: z.array(z.object({
     productId: uuid,
     variantId: uuid.nullable().optional(),
-    quantity: z.number().finite().positive().max(100000),
+    quantity: z.number().finite().positive().max(100000).multipleOf(0.0001),
   })).min(1).max(200),
 }).strict();
 
