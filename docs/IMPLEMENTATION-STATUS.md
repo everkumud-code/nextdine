@@ -24,7 +24,9 @@ Last updated: 2026-11-28
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Nine PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- Ten PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- POS order API with server-resolved price-list snapshots, tenant-scoped order listing, explicit order status transitions and linked kitchen ticket creation.
+- Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
 
@@ -45,6 +47,10 @@ Last updated: 2026-11-28
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
 
 ## Not yet implemented — do not assume availability
+- Live POS web-to-API integration, authentication/session UI, catalogue hydration and persisted order/payment display.
+- Kitchen display system (KDS) realtime updates, station routing, ticket bump screen and printer integration.
+- Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
+- Order tax computation, discount authorisation, invoice generation/issue linkage and receipt printing in POS; current order endpoint uses zero tax until a reviewed tax/checkout contract is implemented.
 - Current web POS is a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API, database, authentication, live inventory, real order creation or payment gateway. Checkout only demonstrates UI state and does not collect money.
 - Live tax calculation and invoice issue flow are not yet integrated into the POS screen; the 5% tax shown in the preview is illustrative only and must not be used for real invoices.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
