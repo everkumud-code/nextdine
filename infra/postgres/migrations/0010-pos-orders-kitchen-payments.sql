@@ -5,6 +5,7 @@ CREATE TABLE orders (
   outlet_id uuid NOT NULL,
   price_list_id uuid NOT NULL,
   order_number bigint NOT NULL,
+  idempotency_key varchar(128) NOT NULL,
   order_type text NOT NULL CHECK (order_type IN ('dine_in','takeaway','delivery')),
   status text NOT NULL DEFAULT 'placed' CHECK (status IN ('placed','preparing','ready','served','completed','cancelled')),
   table_label text,
@@ -21,6 +22,7 @@ CREATE TABLE orders (
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (tenant_id,id),
   UNIQUE (tenant_id,outlet_id,order_number),
+  UNIQUE (tenant_id,outlet_id,idempotency_key),
   FOREIGN KEY (tenant_id,outlet_id) REFERENCES outlets(tenant_id,id),
   FOREIGN KEY (tenant_id,price_list_id) REFERENCES price_lists(tenant_id,id)
 );
