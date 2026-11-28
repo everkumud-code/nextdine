@@ -24,10 +24,10 @@ export class CatalogController {
     if (!req.user) throw new BadRequestException('Authenticated principal missing');
     return req.user;
   }
-  private parse<T>(schema: z.ZodType<T>, body: unknown): T {
+  private parse<S extends z.ZodTypeAny>(schema: S, body: unknown): z.output<S> {
     const result = schema.safeParse(body);
     if (!result.success) throw new BadRequestException({ code: 'VALIDATION_ERROR', issues: result.error.issues });
-    return result.data;
+    return result.data as z.output<S>;
   }
   @Get('categories') categories(@Req() req: Request & { user?: AccessClaims }) { return this.catalog.listCategories(this.principal(req)); }
   @Post('categories') createCategory(@Req() req: Request & { user?: AccessClaims }, @Body() body: unknown) { return this.catalog.createCategory(this.principal(req), this.parse(schemas.category, body)); }
