@@ -40,4 +40,4 @@ Active engineering foundation; not production-ready billing software. Every mile
 - Never commit secrets or customer data.
 - No undocumented scraping or unofficial aggregator APIs.
 
-See docs for [brand](docs/BRAND.md), [architecture](docs/architecture/OVERVIEW.md), [database](docs/architecture/DATABASE.md), [security](docs/architecture/TENANCY-AND-SECURITY.md), [permissions](docs/architecture/PERMISSIONS.md), [API](docs/architecture/API.md), [reuse register](docs/OPEN-SOURCE-REUSE.md), [roadmap](docs/ROADMAP.md) and [definition of done](docs/DEFINITION-OF-DONE.md).
+See [implementation status](docs/IMPLEMENTATION-STATUS.md) and docs for [brand](docs/BRAND.md), [architecture](docs/architecture/OVERVIEW.md), [database](docs/architecture/DATABASE.md), [security](docs/architecture/TENANCY-AND-SECURITY.md), [permissions](docs/architecture/PERMISSIONS.md), [API](docs/architecture/API.md), [reuse register](docs/OPEN-SOURCE-REUSE.md), [roadmap](docs/ROADMAP.md) and [definition of done](docs/DEFINITION-OF-DONE.md).
