@@ -6,6 +6,7 @@ import { AppModule } from './modules/app.module';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  app.enableShutdownHooks();
   const config = app.get(ConfigService);
   const origins = (config.get<string>('CORS_ORIGINS') ?? '').split(',').map(v => v.trim()).filter(Boolean);
   app.setGlobalPrefix('api/v1');
