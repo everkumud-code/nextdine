@@ -12,7 +12,8 @@ type VariantInput = { name: string; sku?: string | null; portionQuantity?: numbe
 type BarcodeInput = { barcode: string; variantId?: string | null; symbology: string; isPrimary: boolean };
 type PriceListInput = { name: string; channel: string; currency: string };
 type PriceInput = { productId: string; variantId?: string | null; amount: number; validFrom?: string; validTo?: string | null };
-type TaxProfileInput = { name:string; taxType:'gst'|'exempt'|'non_gst'; gstRate:number; cessRate:number; hsnSacCode?:string|null; isTaxInclusive:boolean };\ntype DiscountInput = { productId: string; variantId?: string | null; discountType: 'percentage'|'fixed'; discountValue: number; validFrom?: string; validTo?: string | null };
+type TaxProfileInput = { name:string; taxType:'gst'|'exempt'|'non_gst'; gstRate:number; cessRate:number; hsnSacCode?:string|null; isTaxInclusive:boolean };
+type DiscountInput = { productId: string; variantId?: string | null; discountType: 'percentage'|'fixed'; discountValue: number; validFrom?: string; validTo?: string | null };
 
 @Injectable()
 export class CatalogService {
