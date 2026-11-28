@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Query, Req, UseGuards, Headers } from '@nestjs/common';
 import type { Request } from 'express';
 import { z } from 'zod';
 import { AccessTokenGuard } from '../auth/access-token.guard';
@@ -17,7 +17,7 @@ export class OrdersController {
  constructor(private readonly orders:OrdersService){}
  private principal(req:Request&{user?:AccessClaims}){if(!req.user)throw new BadRequestException('Authenticated principal missing');return req.user;}
  private id(v:string,field:string){const p=uuid.safeParse(v);if(!p.success)throw new BadRequestException({code:'INVALID_ID',field});return p.data;}
- @Post() create(@Req() req:Request&{user?:AccessClaims},@Body() body:unknown){const p=createSchema.safeParse(body);if(!p.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:p.error.issues});return this.orders.create(this.principal(req),p.data);}
+ @Post() create(@Req() req:Request&{user?:AccessClaims},@Headers('idempotency-key') key:string,@Body() body:unknown){if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');const p=createSchema.safeParse(body);if(!p.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:p.error.issues});return this.orders.create(this.principal(req),{...p.data,idempotencyKey:key});}
  @Get() list(@Req() req:Request&{user?:AccessClaims},@Query('outletId') outletId:string){return this.orders.list(this.principal(req),this.id(outletId,'outletId'));}
  @Patch(':orderId/status') status(@Req() req:Request&{user?:AccessClaims},@Param('orderId') orderId:string,@Body() body:unknown){const schema=z.object({status:z.enum(['preparing','ready','served','completed','cancelled'])}).strict();const p=schema.safeParse(body);if(!p.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:p.error.issues});return this.orders.updateStatus(this.principal(req),this.id(orderId,'orderId'),p.data.status);}
  @Post(':orderId/payments') payment(@Req() req:Request&{user?:AccessClaims},@Param('orderId') orderId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');const p=paymentSchema.safeParse(body);if(!p.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:p.error.issues});return this.orders.recordPayment(this.principal(req),this.id(orderId,'orderId'),{...p.data,idempotencyKey:key});}
