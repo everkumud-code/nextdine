@@ -4,11 +4,13 @@ import { Pool, PoolClient } from 'pg';
 import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
+import { calculateGst } from '../billing/tax-calculator';
 
 type CreateOrderInput = {
   outletId:string; priceListId:string; orderType:'dine_in'|'takeaway'|'delivery';
   tableLabel?:string; customerName?:string; customerPhone?:string; notes?:string;
   lines:Array<{productId:string;variantId?:string|null;quantity:number;notes?:string}>; idempotencyKey:string;
+  placeOfSupplyStateCode:string; placeOfSupplyBasis:'accountant_confirmed'|'merchant_confirmed';
 };
 const money=(value:number)=>value.toFixed(2);
 @Injectable()
@@ -24,8 +26,11 @@ export class OrdersService {
   async create(p:AccessClaims,input:CreateOrderInput) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.create.outlet');
-      const outlet=await c.query("SELECT id,currency FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,input.outletId]);
+      const outlet=await c.query("SELECT o.id,o.currency,o.gst_state_code AS outlet_state,org.gst_state_code AS organization_state FROM outlets o JOIN organizations org ON org.tenant_id=o.tenant_id AND org.id=o.organization_id WHERE o.tenant_id=$1 AND o.id=$2 AND o.status='active'",[p.tenantId,input.outletId]);
       if(!outlet.rowCount) throw new NotFoundException('Active outlet not found');
+      const supplierState=outlet.rows[0].outlet_state??outlet.rows[0].organization_state;
+      if(!supplierState) throw new ConflictException('Configure GST state code on the organization or outlet before POS checkout');
+      if(!/^[0-9]{2}$/.test(input.placeOfSupplyStateCode)) throw new BadRequestException('A valid two-digit place-of-supply state code is required');
       const replay=await c.query('SELECT id,order_number,status,order_type,subtotal,tax_total,grand_total,currency FROM orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,input.outletId,input.idempotencyKey]);
       if(replay.rowCount) return {order:replay.rows[0],replayed:true};
       const list=await c.query('SELECT pl.id,pl.currency FROM price_lists pl JOIN outlet_price_lists opl ON opl.tenant_id=pl.tenant_id AND opl.price_list_id=pl.id WHERE pl.tenant_id=$1 AND pl.id=$2 AND opl.outlet_id=$3 AND pl.is_active=true',[p.tenantId,input.priceListId,input.outletId]);
@@ -34,37 +39,49 @@ export class OrdersService {
       const numberResult=await c.query('SELECT COALESCE(MAX(order_number),0)+1 AS next_number FROM orders WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,input.outletId]);
       const orderNumber=Number(numberResult.rows[0].next_number);
       const orderId=randomUUID();
-      let subtotalPaise=0;
-      const prepared:Array<{id:string;productId:string;variantId:string|null;name:string;sku:string|null;quantity:number;pricePaise:number;linePaise:number;notes?:string}>=[];
+      let subtotalPaise=0; let taxablePaise=0; let taxPaise=0; let grandPaise=0;
+      const taxGroups=new Map<string,{component:string;rate:number;taxable:number;tax:number}>();
+      const prepared:Array<{id:string;productId:string;variantId:string|null;name:string;sku:string|null;hsn:string|null;quantity:number;pricePaise:number;linePaise:number;taxablePaise:number;taxType:'gst'|'exempt'|'non_gst';gstRate:number;cessRate:number;cgstPaise:number;sgstPaise:number;igstPaise:number;cessPaise:number;totalTaxPaise:number;notes?:string}>=[];
       for(let i=0;i<input.lines.length;i++){
         const line=input.lines[i]; if(!line) throw new BadRequestException('Order line is missing');
         const result=await c.query(
-          `SELECT p.id,p.name,p.sku,COALESCE(v.name,p.name) AS item_name,pp.amount::numeric AS unit_price
+          `SELECT p.id,p.name,p.sku,COALESCE(v.name,p.name) AS item_name,pp.amount::numeric AS unit_price,
+                    COALESCE(p.hsn_code,tp.hsn_sac_code) AS hsn_sac_code,
+                    COALESCE(v.tax_profile_id,p.tax_profile_id) AS effective_tax_profile_id,
+                    tp.tax_type,tp.gst_rate::numeric AS gst_rate,tp.cess_rate::numeric AS cess_rate,tp.is_tax_inclusive
              FROM products p
              LEFT JOIN product_variants v ON v.tenant_id=p.tenant_id AND v.product_id=p.id AND v.id=$4 AND v.is_active=true
+             LEFT JOIN tax_profiles tp ON tp.tenant_id=p.tenant_id AND tp.id=COALESCE(v.tax_profile_id,p.tax_profile_id) AND tp.is_active=true
              JOIN product_prices pp ON pp.tenant_id=p.tenant_id AND pp.product_id=p.id AND pp.price_list_id=$3
               AND pp.variant_id IS NOT DISTINCT FROM $4 AND pp.valid_from<=now() AND (pp.valid_to IS NULL OR pp.valid_to>now())
             WHERE p.tenant_id=$1 AND p.id=$2 AND p.is_active=true ORDER BY pp.valid_from DESC LIMIT 1`,
           [p.tenantId,line.productId,input.priceListId,line.variantId??null]);
         if(!result.rowCount) throw new BadRequestException(`No active price or product found for line ${i+1}`);
-        const row=result.rows[0]; const pricePaise=Math.round(Number(row.unit_price)*100);
-        const linePaise=Math.round(pricePaise*line.quantity); subtotalPaise+=linePaise;
-        prepared.push({id:randomUUID(),productId:row.id,variantId:line.variantId??null,name:row.item_name,sku:row.sku,quantity:line.quantity,pricePaise,linePaise,notes:line.notes});
+        const row=result.rows[0];
+        if(!row.effective_tax_profile_id||!row.tax_type) throw new BadRequestException(`Assign an active GST/exempt/non-GST tax profile to product line ${i+1}`);
+        const taxType=row.tax_type as 'gst'|'exempt'|'non_gst';
+        const calc=calculateGst({unitPrice:Number(row.unit_price),quantity:line.quantity,profile:{taxType,gstRate:Number(row.gst_rate??0),cessRate:Number(row.cess_rate??0),taxInclusive:Boolean(row.is_tax_inclusive)},supplierStateCode:supplierState,placeOfSupplyStateCode:input.placeOfSupplyStateCode});
+        const pricePaise=calc.unitPricePaise; const linePaise=calc.grossBeforeTaxPaise;
+        subtotalPaise+=linePaise; taxablePaise+=calc.taxableValuePaise; taxPaise+=calc.totalTaxPaise; grandPaise+=calc.totalPaise;
+        const components=[['cgst',calc.rates.gst/2,calc.cgstPaise],['sgst',calc.rates.gst/2,calc.sgstPaise],['igst',calc.rates.gst,calc.igstPaise],['cess',calc.rates.cess,calc.cessPaise]] as const;
+        for(const [component,rate,amount] of components){if(amount<=0)continue;const key=component+':'+rate;const group=taxGroups.get(key)??{component,rate,taxable:0,tax:0};group.taxable+=calc.taxableValuePaise;group.tax+=amount;taxGroups.set(key,group);}
+        prepared.push({id:randomUUID(),productId:row.id,variantId:line.variantId??null,name:row.item_name,sku:row.sku,hsn:row.hsn_sac_code,quantity:line.quantity,pricePaise,linePaise,taxablePaise:calc.taxableValuePaise,taxType,gstRate:calc.rates.gst,cessRate:calc.rates.cess,cgstPaise:calc.cgstPaise,sgstPaise:calc.sgstPaise,igstPaise:calc.igstPaise,cessPaise:calc.cessPaise,totalTaxPaise:calc.totalTaxPaise,notes:line.notes});
       }
-      const subtotal=money(subtotalPaise/100);
+      const subtotal=money(subtotalPaise/100); const taxable=money(taxablePaise/100); const taxTotal=money(taxPaise/100); const grandTotal=money(grandPaise/100);
       await c.query(
-        `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,idempotency_key,order_type,table_label,customer_name,customer_phone,currency,subtotal,tax_total,grand_total,notes,created_by)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,0,$12,$13,$14)`,
-        [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.idempotencyKey,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,input.notes??null,p.sub]);
+        `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,idempotency_key,order_type,table_label,customer_name,customer_phone,currency,subtotal,taxable_value,tax_total,grand_total,place_of_supply_state_code,place_of_supply_basis,notes,created_by)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+        [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.idempotencyKey,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,taxable,taxTotal,grandTotal,input.placeOfSupplyStateCode,input.placeOfSupplyBasis,input.notes??null,p.sub]);
       for(let i=0;i<prepared.length;i++){
         const item=prepared[i]; if(!item) continue;
-        await c.query('INSERT INTO order_items(id,tenant_id,order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_price,line_total,notes) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[item.id,p.tenantId,orderId,i+1,item.productId,item.variantId,item.name,item.sku,item.quantity.toFixed(4),money(item.pricePaise/100),money(item.linePaise/100),item.notes??null]);
+        await c.query('INSERT INTO order_items(id,tenant_id,order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_price,line_total,notes,hsn_sac_code,taxable_value,tax_type,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)',[item.id,p.tenantId,orderId,i+1,item.productId,item.variantId,item.name,item.sku,item.quantity.toFixed(4),money(item.pricePaise/100),money(item.linePaise/100),item.notes??null,item.hsn,money(item.taxablePaise/100),item.taxType,item.gstRate,item.cessRate,money(item.cgstPaise/100),money(item.sgstPaise/100),money(item.igstPaise/100),money(item.cessPaise/100),money(item.totalTaxPaise/100)]);
       }
+      for(const group of taxGroups.values()) await c.query('INSERT INTO order_tax_lines(tenant_id,order_id,component,rate,taxable_value,tax_amount) VALUES($1,$2,$3,$4,$5,$6)',[p.tenantId,orderId,group.component,group.rate,money(group.taxable/100),money(group.tax/100)]);
       const ticketNumber=orderNumber;
       const ticket=await c.query("INSERT INTO kitchen_tickets(tenant_id,outlet_id,order_id,ticket_number,status) VALUES($1,$2,$3,$4,'queued') RETURNING id,ticket_number,status,created_at",[p.tenantId,input.outletId,orderId,ticketNumber]);
       for(const item of prepared) await c.query("INSERT INTO kitchen_ticket_items(tenant_id,ticket_id,order_item_id,product_name,quantity,notes) VALUES($1,$2,$3,$4,$5,$6)",[p.tenantId,ticket.rows[0].id,item.id,item.name,item.quantity.toFixed(4),item.notes??null]);
       await this.audit(c,p,'pos.order.created',orderId,{orderNumber,lineCount:prepared.length,kitchenTicketId:ticket.rows[0].id});
-      return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxTotal:'0.00',grandTotal:subtotal,currency:list.rows[0].currency},replayed:false,items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100)})),kitchenTicket:ticket.rows[0]};
+      return {order:{id:orderId,orderNumber,status:'placed',orderType:input.orderType,subtotal,taxableValue:taxable,taxTotal,grandTotal,placeOfSupplyStateCode:input.placeOfSupplyStateCode,currency:list.rows[0].currency},replayed:false,items:prepared.map(x=>({name:x.name,quantity:x.quantity,unitPrice:money(x.pricePaise/100),lineTotal:money(x.linePaise/100),taxType:x.taxType,totalTax:money(x.totalTaxPaise/100)})),kitchenTicket:ticket.rows[0]};
     });
   }
 
@@ -110,11 +127,12 @@ export class OrdersService {
       await this.permission(c,p,'orders.view.assigned_outlets');
       const order=await c.query('SELECT id,order_number,order_type,status,table_label,customer_name,customer_phone,subtotal,tax_total,discount_total,grand_total,currency,notes,created_at FROM orders WHERE tenant_id=$1 AND id=$2',[p.tenantId,orderId]);
       if(!order.rowCount) throw new NotFoundException('Order not found');
-      const [items,payments]=await Promise.all([
-        c.query('SELECT id,product_name,sku,quantity,unit_price,line_total,notes FROM order_items WHERE tenant_id=$1 AND order_id=$2 ORDER BY line_number',[p.tenantId,orderId]),
-        c.query('SELECT id,method,status,amount,currency,reference,recorded_at FROM payments WHERE tenant_id=$1 AND order_id=$2 ORDER BY recorded_at',[p.tenantId,orderId])
+      const [items,payments,taxLines]=await Promise.all([
+        c.query('SELECT id,product_name,sku,quantity,unit_price,line_total,hsn_sac_code,taxable_value,tax_type,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax,notes FROM order_items WHERE tenant_id=$1 AND order_id=$2 ORDER BY line_number',[p.tenantId,orderId]),
+        c.query('SELECT id,method,status,amount,currency,reference,recorded_at FROM payments WHERE tenant_id=$1 AND order_id=$2 ORDER BY recorded_at',[p.tenantId,orderId]),
+        c.query('SELECT component,rate,taxable_value,tax_amount FROM order_tax_lines WHERE tenant_id=$1 AND order_id=$2 ORDER BY component,rate',[p.tenantId,orderId])
       ]);
-      return {order:order.rows[0],items:items.rows,payments:payments.rows};
+      return {order:order.rows[0],items:items.rows,payments:payments.rows,taxLines:taxLines.rows};
     });
   }
 
