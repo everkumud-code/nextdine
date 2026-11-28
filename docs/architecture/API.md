@@ -26,6 +26,8 @@ Tenant selection may be requested by the client only among memberships already a
 - GET/POST /catalog/price-lists — list and create channel price lists.
 - GET/POST /catalog/price-lists/:priceListId/prices — list and create time-bounded product prices.
 - GET/POST /catalog/price-lists/:priceListId/discounts — list and create time-bounded discounts.
+- GET/POST /catalog/tax-profiles — list and create tenant GST, exempt and non-GST tax profiles.
+- PATCH /catalog/tax-profiles/:taxProfileId and POST /catalog/tax-profiles/:taxProfileId/deactivate — update or safely deactivate unassigned tax profiles.
 - All catalog UUID path parameters are validated before reaching PostgreSQL.
 - GET /health — API liveness.
 
