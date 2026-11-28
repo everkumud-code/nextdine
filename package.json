@@ -6,6 +6,7 @@
   "engines": {"node": ">=22"},
   "scripts": {
     "dev:api": "pnpm --filter @nextdine/api dev",
+    "db:migrate": "pnpm --filter @nextdine/api db:migrate",
     "build": "pnpm --recursive build",
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --recursive typecheck",
