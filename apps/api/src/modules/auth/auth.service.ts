@@ -161,7 +161,6 @@ export class AuthService {
     await this.pool.query('UPDATE auth_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL', [hash]);
     return { success: true };
   }
-}
 
   async listTenants(userId: string) {
     const client = await this.pool.connect();
