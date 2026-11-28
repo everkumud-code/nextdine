@@ -84,6 +84,7 @@ export class CatalogService {
     return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.products.update.tenant');
       await this.exists(c,'products',productId,p.tenantId);
+      if(input.taxProfileId){const tax=await c.query('SELECT id FROM tax_profiles WHERE id=$1 AND tenant_id=$2 AND is_active=true',[input.taxProfileId,p.tenantId]);if(!tax.rowCount)throw new NotFoundException('Active tax profile not found');}
       const entries=Object.entries(input).filter(([key])=>columns[key]);
       if(!entries.length)throw new ConflictException('No product fields supplied');
       const values:unknown[]=[productId,p.tenantId];
@@ -163,6 +164,10 @@ export class CatalogService {
     const columns:Record<string,string>={name:'name',taxType:'tax_type',gstRate:'gst_rate',cessRate:'cess_rate',hsnSacCode:'hsn_sac_code',isTaxInclusive:'is_tax_inclusive'};
     return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.tax.manage.tenant');
+      const current=await c.query('SELECT tax_type,gst_rate,cess_rate FROM tax_profiles WHERE id=$1 AND tenant_id=$2',[id,p.tenantId]);
+      if(!current.rowCount)throw new NotFoundException('Tax profile not found');
+      const merged={taxType:i.taxType??current.rows[0].tax_type,gstRate:i.gstRate??Number(current.rows[0].gst_rate),cessRate:i.cessRate??Number(current.rows[0].cess_rate)};
+      if(merged.taxType!=='gst'&&(merged.gstRate!==0||merged.cessRate!==0))throw new ConflictException('Exempt/non-GST profiles must have zero GST and cess');
       const entries=Object.entries(i).filter(([key])=>columns[key]);
       if(!entries.length)throw new ConflictException('No tax profile fields supplied');
       const values:unknown[]=[id,p.tenantId];
