@@ -3,14 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "packageManager": "pnpm@10.0.0",
-  "engines": {"node": ">=22"},
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev:api": "pnpm --filter @nextdine/api dev",
     "db:migrate": "pnpm --filter @nextdine/api db:migrate",
     "build": "pnpm --recursive build",
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --recursive typecheck",
-    "test": "pnpm --recursive test"
+    "test": "pnpm --recursive test",
+    "dev:web": "pnpm --filter @nextdine/web dev"
   },
-  "devDependencies": {"prettier": "^3.5.0", "typescript": "^5.8.0"}
+  "devDependencies": {
+    "prettier": "^3.5.0",
+    "typescript": "^5.8.0"
+  }
 }
