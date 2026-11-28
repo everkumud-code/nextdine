@@ -83,7 +83,7 @@ export class BillingService {
       for (let index=0; index<input.lines.length; index++) {
         const line=input.lines[index];
         const priced = await c.query(
-          `SELECT p.id,p.name,p.sku,p.hsn_code,p.tax_profile_id,
+          `SELECT p.id,p.name,p.sku,COALESCE(p.hsn_code,tp.hsn_sac_code) AS hsn_sac_code,p.tax_profile_id,
                   COALESCE(v.tax_profile_id,p.tax_profile_id) AS effective_tax_profile_id,
                   COALESCE(v.name,p.name) AS item_name,
                   pp.amount::numeric AS unit_price,
@@ -174,15 +174,16 @@ export class BillingService {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c => {
       await this.permission(c,p,'billing.invoices.issue.tenant');
       const found=await c.query(
-        'SELECT id,outlet_id,status,created_at FROM invoices WHERE tenant_id=$1 AND id=$2 FOR UPDATE',
+        'SELECT i.id,i.outlet_id,i.status,i.created_at,o.timezone FROM invoices i JOIN outlets o ON o.tenant_id=i.tenant_id AND o.id=i.outlet_id WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF i',
         [p.tenantId,invoiceId],
       );
       if(!found.rowCount) throw new NotFoundException('Invoice not found');
       if(found.rows[0].status!=='draft') throw new ConflictException('Only draft invoices can be issued');
 
       const now=new Date();
-      const year=now.getUTCFullYear();
-      const month=now.getUTCMonth()+1;
+      const dateParts=new Intl.DateTimeFormat('en-US',{timeZone:found.rows[0].timezone,year:'numeric',month:'2-digit'}).formatToParts(now);
+      const year=Number(dateParts.find(part=>part.type==='year')?.value);
+      const month=Number(dateParts.find(part=>part.type==='month')?.value);
       const fy=month>=4?`${String(year).slice(-2)}-${String(year+1).slice(-2)}`:`${String(year-1).slice(-2)}-${String(year).slice(-2)}`;
       const seriesKey='FY'+fy;
       const series=await c.query(
