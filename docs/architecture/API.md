@@ -28,11 +28,12 @@ Tenant selection may be requested by the client only among memberships already a
 - GET/POST /catalog/price-lists/:priceListId/discounts — list and create time-bounded discounts.
 - GET/POST /catalog/tax-profiles — list and create tenant GST, exempt and non-GST tax profiles.
 - PATCH /catalog/tax-profiles/:taxProfileId and POST /catalog/tax-profiles/:taxProfileId/deactivate — update or safely deactivate unassigned tax profiles.
+- GST calculator foundation is available as an internal pure utility at `modules/billing/tax-calculator.ts`; it is not yet exposed as a public invoice API.
 - All catalog UUID path parameters are validated before reaching PostgreSQL.
 - GET /health — API liveness.
 
 ## Planned API domains
-/platform/tenants, /platform/plans, /platform/subscriptions, /organizations, /brands, /users, /roles, /permissions, /catalog, /tables, /orders, /pos, /invoices, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /purchases, /vendors, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
+/platform/tenants, /platform/plans, /platform/subscriptions, /organizations, /brands, /users, /roles, /permissions, /outlets, /catalog, /tables, /orders, /pos, /invoices, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /purchases, /vendors, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
 
 These planned domains are not implemented until DTO validation, tests and authorization scopes are present.
 
