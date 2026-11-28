@@ -9,6 +9,20 @@ permissions:
 jobs:
   api-build:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: nextdine
+          POSTGRES_USER: nextdine_admin
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nextdine_admin -d nextdine"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -28,6 +42,24 @@ jobs:
         run: pnpm install --no-frozen-lockfile
       - name: Build API
         run: pnpm --filter @nextdine/api build
+      - name: Prepare migration role
+        env:
+          PGPASSWORD: ci-only-password
+        run: |
+          psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE nextdine_migrator LOGIN PASSWORD 'ci-migrator-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+          GRANT CONNECT ON DATABASE nextdine TO nextdine_migrator;
+          GRANT USAGE, CREATE ON SCHEMA public TO nextdine_migrator;
+          SQL
+      - name: Run migrations on clean PostgreSQL
+        env:
+          MIGRATOR_DATABASE_URL: postgresql://nextdine_migrator:ci-migrator-password@localhost:5432/nextdine
+        run: pnpm --filter @nextdine/api db:migrate
+      - name: Verify migration ledger and tenant RLS
+        env:
+          PGPASSWORD: ci-only-password
+        run: |
+          psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 -c "DO \$\$ BEGIN IF (SELECT count(*) FROM schema_migrations) <> 4 THEN RAISE EXCEPTION 'Expected four migrations'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='products' AND relrowsecurity AND relforcerowsecurity) THEN RAISE EXCEPTION 'Products RLS is not enabled and forced'; END IF; IF NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='tenant_memberships' AND relrowsecurity AND relforcerowsecurity) THEN RAISE EXCEPTION 'Membership RLS is not enabled and forced'; END IF; END \$\$;"
       - name: Check architecture docs
         run: |
           test -f README.md
