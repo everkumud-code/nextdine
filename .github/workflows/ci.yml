@@ -7,10 +7,17 @@ on:
 permissions:
   contents: read
 jobs:
-  repository-hygiene:
+  api-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
       - name: Check tracked environment files
         run: |
           if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
@@ -19,14 +26,14 @@ jobs:
           fi
       - name: Validate JSON manifests
         run: |
-          python - <<'PY'
-          import json, pathlib
-          for p in pathlib.Path('.').rglob('package.json'):
-              json.loads(p.read_text())
-              print('valid:', p)
-          PY
+          node -e "for (const f of ['package.json','apps/api/package.json']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+      - name: Build API
+        run: pnpm --filter @nextdine/api build
       - name: Check architecture docs
         run: |
           test -f README.md
           test -f docs/architecture/TENANCY-AND-SECURITY.md
           test -f docs/architecture/DATABASE.md
+          test -f docs/BRAND.md
