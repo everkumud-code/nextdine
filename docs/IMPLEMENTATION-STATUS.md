@@ -3,6 +3,8 @@
 Last updated: 2026-11-28
 
 ## Implemented in repository
+- Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
+- Web CI build step added; web development command available from the repository root.
 - Independent NextDine brand and enterprise SaaS architecture documentation.
 - NestJS API bootstrap and health endpoint.
 - PostgreSQL platform, tenant, organization, outlet and catalog foundation migrations.
@@ -43,6 +45,8 @@ Last updated: 2026-11-28
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
 
 ## Not yet implemented — do not assume availability
+- Current web POS is a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API, database, authentication, live inventory, real order creation or payment gateway. Checkout only demonstrates UI state and does not collect money.
+- Live tax calculation and invoice issue flow are not yet integrated into the POS screen; the 5% tax shown in the preview is illustrative only and must not be used for real invoices.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
 - Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
 - Customer master/CRM, verified GSTIN validation and address-based legal place-of-supply determination. The draft requires the merchant/accountant to explicitly supply the place-of-supply state and basis.
