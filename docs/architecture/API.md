@@ -28,7 +28,9 @@ Tenant selection may be requested by the client only among memberships already a
 - GET/POST /catalog/products/:productId/barcodes and GET /catalog/barcodes/:barcode — list, register and look up barcodes.
 - GET/POST /catalog/price-lists — list and create channel price lists.
 - GET/POST /catalog/price-lists/:priceListId/prices — list and create time-bounded product prices.
+- PATCH /catalog/price-lists/:priceListId/prices/:priceId — update a tenant-owned price entry.
 - GET/POST /catalog/price-lists/:priceListId/discounts — list and create time-bounded discounts.
+- POST /catalog/price-lists/:priceListId/discounts/:discountId/deactivate — deactivate a tenant-owned discount.
 - GET/POST /catalog/tax-profiles — list and create tenant GST, exempt and non-GST tax profiles.
 - PATCH /catalog/tax-profiles/:taxProfileId and POST /catalog/tax-profiles/:taxProfileId/deactivate — update or safely deactivate unassigned tax profiles.
 - POST /billing/invoices — create a tenant-scoped invoice draft using server-resolved outlet price-list prices and assigned tax profiles; unit prices are never accepted from the client.
