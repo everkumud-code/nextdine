@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 2026-11-28
+Last updated: 2026-11-29
 
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
@@ -15,7 +15,9 @@ Last updated: 2026-11-28
 - Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
-- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variants, barcode registration/listing/lookup, price lists/product prices and discounts read APIs, outlet price-list assignment.
+- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment.
+- Product price validity-window overlap prevention, serialized by tenant/price-list/product/variant transaction advisory locks; conflicting active periods are rejected.
+- Barcode lifecycle migration adds soft deactivation while preserving historical barcode rows; active primary barcode uniqueness remains database-enforced.
 - Tenant GST profile management with configurable GST/cess rates and product/variant assignment.
 - GST jurisdiction foundation: organization and outlet two-digit GST state codes, with outlet-level override.
 - Pure GST calculator foundation for intra-state CGST/SGST, inter-state IGST, cess, tax-inclusive/exclusive prices and integer-paise outputs.
@@ -52,6 +54,8 @@ Last updated: 2026-11-28
 - POST /api/v1/billing/invoices/:invoiceId/issue — allocate a financial-year invoice number and issue the immutable invoice.
 - GET /api/v1/billing/invoices/:invoiceId — retrieve invoice, item and tax snapshots.
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
+- PATCH /api/v1/catalog/products/:productId/barcodes/:barcodeId — update a barcode.
+- POST /api/v1/catalog/products/:productId/barcodes/:barcodeId/deactivate — soft-deactivate a barcode.
 
 ## Not yet implemented — do not assume availability
 - Full live POS and KDS web-to-API integration, catalogue hydration and persisted order/payment display (login screen and API client foundation now exist, but POS still uses preview data).
@@ -71,7 +75,7 @@ Last updated: 2026-11-28
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
-- Product bulk import, price/discount editing/deactivation, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
+- Product bulk import/export, discount overlap/stacking policy and discount update lifecycle, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
