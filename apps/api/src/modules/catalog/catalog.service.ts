@@ -196,32 +196,13 @@ export class CatalogService {
   async updatePrice(p:AccessClaims,priceListId:string,priceId:string,input:Partial<Pick<PriceInput,'amount'|'validFrom'|'validTo'>>){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.pricing.manage.tenant');
-      const values:unknown[]=[priceId,p.tenantId,priceListId];
-      const entries=Object.entries(input).filter(([key])=>['amount','validFrom','validTo'].includes(key));
-      if(!entries.length)throw new ConflictException('No price fields supplied');
-      const columns:Record<string,string>={amount:'amount',validFrom:'valid_from',validTo:'valid_to'};
-      const set=entries.map(([key,value])=>{values.push(value);return columns[key]+'=
-      const result=await c.query('UPDATE product_prices SET '+set.join(',')+' WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',values);
+      const hasAmount=Object.prototype.hasOwnProperty.call(input,'amount');
+      const hasValidFrom=Object.prototype.hasOwnProperty.call(input,'validFrom');
+      const hasValidTo=Object.prototype.hasOwnProperty.call(input,'validTo');
+      if(!hasAmount&&!hasValidFrom&&!hasValidTo)throw new ConflictException('No price fields supplied');
+      const result=await c.query('UPDATE product_prices SET amount=CASE WHEN $4 THEN $5 ELSE amount END, valid_from=CASE WHEN $6 THEN $7::timestamptz ELSE valid_from END, valid_to=CASE WHEN $8 THEN $9::timestamptz ELSE valid_to END WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[priceId,p.tenantId,priceListId,hasAmount,input.amount??null,hasValidFrom,input.validFrom??null,hasValidTo,input.validTo??null]);
       if(!result.rowCount)throw new NotFoundException('Price entry not found');
-      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:entries.map(([key])=>key)});
-      return {price:result.rows[0]};
-    });
-  }
-
-  async deactivateDiscount(p:AccessClaims,priceListId:string,discountId:string){
-    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
-      await this.permission(c,p,'catalog.pricing.manage.tenant');
-      const result=await c.query('UPDATE product_discounts SET is_active=false WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 AND is_active=true RETURNING id,price_list_id,product_id,is_active',[discountId,p.tenantId,priceListId]);
-      if(!result.rowCount)throw new NotFoundException('Active discount not found');
-      await this.audit(c,p,'catalog.discount.deactivated','product_discount',discountId);
-      return {discount:result.rows[0]};
-    });
-  }
-}
-+values.length;});
-      const result=await c.query('UPDATE product_prices SET '+set.join(',')+' WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',values);
-      if(!result.rowCount)throw new NotFoundException('Price entry not found');
-      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:entries.map(([key])=>key)});
+      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:[...(hasAmount?['amount']:[]),...(hasValidFrom?['validFrom']:[]),...(hasValidTo?['validTo']:[])]});
       return {price:result.rows[0]};
     });
   }
