@@ -48,6 +48,8 @@ jobs:
         run: pnpm --filter @nextdine/api test:auth
       - name: Test staff outlet assignment authorization
         run: pnpm --filter @nextdine/api test:onboarding
+      - name: Test catalogue price and discount lifecycle
+        run: pnpm --filter @nextdine/api test:catalog
       - name: Build NextDine web workspace
         run: pnpm --filter @nextdine/web build
       - name: Prepare migration role
