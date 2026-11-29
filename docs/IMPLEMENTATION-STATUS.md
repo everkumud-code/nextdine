@@ -27,7 +27,7 @@ Last updated: 2026-11-29
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Eleven PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- Twelve PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; computes GST using the shared integer-paise calculator and persists immutable-at-creation line and aggregate tax snapshots.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
