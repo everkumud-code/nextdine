@@ -203,7 +203,7 @@ export class CatalogService {
       if(!entries.length)throw new ConflictException('No variant fields supplied');
       const values:unknown[]=[variantId,p.tenantId,productId];
       const set=entries.map(([key,value])=>{values.push(value);return columns[key]+'=$'+values.length;});
-      const r=await c.query('UPDATE product_variants SET '+set.join(',')+',updated_at=now() WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,sku,name,portion_quantity,pack_quantity,pack_unit_id,is_active,updated_at',values);
+      const r=await c.query('UPDATE product_variants SET '+set.join(',')+' WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,sku,name,portion_quantity,pack_quantity,pack_unit_id,is_active',values);
       if(!r.rowCount)throw new NotFoundException('Active variant not found');
       await this.audit(c,p,'catalog.variant.updated','product_variant',variantId,{productId,fields:entries.map(([key])=>key)});
       return {variant:r.rows[0]};
@@ -213,7 +213,7 @@ export class CatalogService {
   async deactivateVariant(p:AccessClaims,productId:string,variantId:string){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.variants.manage.tenant');
-      const r=await c.query('UPDATE product_variants SET is_active=false,updated_at=now() WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,name,is_active,updated_at',[variantId,p.tenantId,productId]);
+      const r=await c.query('UPDATE product_variants SET is_active=false WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,name,is_active',[variantId,p.tenantId,productId]);
       if(!r.rowCount)throw new NotFoundException('Active variant not found');
       await this.audit(c,p,'catalog.variant.deactivated','product_variant',variantId,{productId});
       return {variant:r.rows[0]};
