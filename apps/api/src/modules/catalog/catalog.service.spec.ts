@@ -18,6 +18,7 @@ function service(found = true) {
       if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
       if (sql.includes('UPDATE product_prices')) return { rows: found ? [{ id: 'price' }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('UPDATE product_discounts')) return { rows: found ? [{ id: 'discount', is_active: false }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('UPDATE product_variants')) return { rows: found ? [{ id: 'variant', is_active: true }] : [], rowCount: found ? 1 : 0 };
       return { rows: [], rowCount: 1 };
     },
     release: () => undefined,
@@ -55,4 +56,30 @@ test('does not report success for a missing or already inactive discount', async
     () => instance.deactivateDiscount(principal, '40000000-0000-4000-8000-000000000004', '60000000-0000-4000-8000-000000000006'),
     NotFoundException,
   );
+});
+
+test('updates a variant within its parent product and records audit metadata', async () => {
+  const { instance, statements } = service();
+  const result = await instance.updateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008', { name: 'Large' }) as { variant: { id: string } };
+  assert.equal(result.variant.id, 'variant');
+  assert.ok(statements.some(sql => sql.includes('WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true')));
+  assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('does not update a variant outside its parent product', async () => {
+  const { instance } = service(false);
+  await assert.rejects(() => instance.updateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008', { name: 'Large' }), NotFoundException);
+});
+
+test('deactivates a variant using a tenant and parent-product scoped update', async () => {
+  const { instance, statements } = service();
+  const result = await instance.deactivateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008') as { variant: { is_active: boolean } };
+  assert.equal(result.variant.is_active, true);
+  assert.ok(statements.some(sql => sql.includes('UPDATE product_variants SET is_active=false')));
+  assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('returns not found when a variant is already inactive or not owned by the product', async () => {
+  const { instance } = service(false);
+  await assert.rejects(() => instance.deactivateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008'), NotFoundException);
 });
