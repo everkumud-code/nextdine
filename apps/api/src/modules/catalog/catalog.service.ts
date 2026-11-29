@@ -200,7 +200,25 @@ export class CatalogService {
       const entries=Object.entries(input).filter(([key])=>['amount','validFrom','validTo'].includes(key));
       if(!entries.length)throw new ConflictException('No price fields supplied');
       const columns:Record<string,string>={amount:'amount',validFrom:'valid_from',validTo:'valid_to'};
-      const set=entries.map(([key,value])=>{values.push(value);return columns[key]+'=+values.length;});
+      const set=entries.map(([key,value])=>{values.push(value);return columns[key]+'=
+      const result=await c.query('UPDATE product_prices SET '+set.join(',')+' WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',values);
+      if(!result.rowCount)throw new NotFoundException('Price entry not found');
+      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:entries.map(([key])=>key)});
+      return {price:result.rows[0]};
+    });
+  }
+
+  async deactivateDiscount(p:AccessClaims,priceListId:string,discountId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.pricing.manage.tenant');
+      const result=await c.query('UPDATE product_discounts SET is_active=false WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 AND is_active=true RETURNING id,price_list_id,product_id,is_active',[discountId,p.tenantId,priceListId]);
+      if(!result.rowCount)throw new NotFoundException('Active discount not found');
+      await this.audit(c,p,'catalog.discount.deactivated','product_discount',discountId);
+      return {discount:result.rows[0]};
+    });
+  }
+}
++values.length;});
       const result=await c.query('UPDATE product_prices SET '+set.join(',')+' WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',values);
       if(!result.rowCount)throw new NotFoundException('Price entry not found');
       await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:entries.map(([key])=>key)});
