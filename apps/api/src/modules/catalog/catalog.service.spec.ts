@@ -16,8 +16,13 @@ function service(found = true) {
     query: async (sql: string) => {
       statements.push(sql);
       if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+      if (sql.includes('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_prices')) return { rows: found ? [{ id: 'price', product_id: 'product', variant_id: null, valid_from: '2026-01-01T00:00:00.000Z', valid_to: null }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('SELECT id FROM product_prices WHERE')) return { rows: [], rowCount: 0 };
       if (sql.includes('UPDATE product_prices')) return { rows: found ? [{ id: 'price' }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('UPDATE product_discounts')) return { rows: found ? [{ id: 'discount', is_active: false }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('UPDATE product_barcodes SET is_active=false')) return { rows: found ? [{ id: 'barcode', is_active: false }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('SELECT id,variant_id FROM product_barcodes')) return { rows: found ? [{ id: 'barcode', variant_id: null }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('UPDATE product_barcodes SET barcode=')) return { rows: found ? [{ id: 'barcode', is_active: true }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('UPDATE product_variants SET is_active=false')) return { rows: found ? [{ id: 'variant', is_active: false }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('UPDATE product_variants SET')) return { rows: found ? [{ id: 'variant', is_active: true }] : [], rowCount: found ? 1 : 0 };
       return { rows: [], rowCount: 1 };
@@ -83,4 +88,38 @@ test('deactivates a variant using a tenant and parent-product scoped update', as
 test('returns not found when a variant is already inactive or not owned by the product', async () => {
   const { instance } = service(false);
   await assert.rejects(() => instance.deactivateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008'), NotFoundException);
+});
+
+test('rejects overlapping price validity windows', async () => {
+  const { instance } = service();
+  const overlapService = new CatalogService({
+    connect: async () => ({
+      query: async (sql: string) => {
+        if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+        if (sql.includes('SELECT id FROM price_lists')) return { rows: [{ id: 'list' }], rowCount: 1 };
+        if (sql.includes('SELECT id FROM products')) return { rows: [{ id: 'product' }], rowCount: 1 };
+        if (sql.includes('SELECT id FROM product_prices WHERE')) return { rows: [{ id: 'overlap' }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      },
+      release: () => undefined,
+    }),
+  } as never);
+  await assert.rejects(() => overlapService.setPrice(principal, '40000000-0000-4000-8000-000000000004', { productId: '70000000-0000-4000-8000-000000000007', amount: 100 }), /overlaps an existing price/);
+  void instance;
+});
+
+test('soft-deactivates a barcode and records an audit event', async () => {
+  const { instance, statements } = service();
+  const result = await instance.deactivateBarcode(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008') as { barcode: { is_active: boolean } };
+  assert.equal(result.barcode.is_active, false);
+  assert.ok(statements.some(sql => sql.includes('UPDATE product_barcodes SET is_active=false')));
+  assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('updates barcode within its product and audits the change', async () => {
+  const { instance, statements } = service();
+  const result = await instance.updateBarcode(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008', { barcode: '8901234567890' }) as { barcode: { id: string } };
+  assert.equal(result.barcode.id, 'barcode');
+  assert.ok(statements.some(sql => sql.includes('WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true')));
+  assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
 });
