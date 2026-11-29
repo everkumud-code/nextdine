@@ -16,6 +16,9 @@ Tenant selection may be requested by the client only among memberships already a
 - POST /auth/switch-tenant — issues a new session for a tenant where the user has active membership.
 - GET /onboarding/outlets — permission-checked outlet list.
 - POST /onboarding/outlets — permission-checked outlet creation.
+- GET /onboarding/staff — list tenant staff memberships and their outlet assignments; requires `users.membership.manage.tenant`.
+- POST /onboarding/staff/:membershipId/outlets/:outletId — assign an active staff membership to an active outlet; duplicate assignment is idempotent.
+- DELETE /onboarding/staff/:membershipId/outlets/:outletId — remove a staff outlet assignment; tenant-scoped and audited.
 - GET /catalog/categories and POST /catalog/categories — tenant-scoped category hierarchy.
 - GET /catalog/units and POST /catalog/units — measurement units and precision.
 - GET /catalog/products?search= and POST /catalog/products — product master listing and creation.
