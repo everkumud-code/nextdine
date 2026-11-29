@@ -5,6 +5,7 @@ Last updated: 2026-11-28
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
 - Web CI build step added; web development command available from the repository root.
+- Web authentication entry screen with API login, bearer-token API client, one-time refresh retry and logout/session clearing primitives. Tokens are held in tab-scoped session storage for development only; production must use a Secure HttpOnly cookie/BFF.
 - Independent NextDine brand and enterprise SaaS architecture documentation.
 - NestJS API bootstrap and health endpoint.
 - PostgreSQL platform, tenant, organization, outlet and catalog foundation migrations.
@@ -53,7 +54,7 @@ Last updated: 2026-11-28
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
 
 ## Not yet implemented — do not assume availability
-- Live POS and KDS web-to-API integration, authentication/session UI, catalogue hydration and persisted order/payment display.
+- Full live POS and KDS web-to-API integration, catalogue hydration and persisted order/payment display (login screen and API client foundation now exist, but POS still uses preview data).
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Discount authorisation, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
