@@ -29,6 +29,14 @@ export class CatalogService {
     const r=await c.query('SELECT id FROM '+table+' WHERE id=$1 AND tenant_id=$2',[id,tenantId]);
     if(!r.rowCount) throw new NotFoundException(({products:'Product',price_lists:'Price list',categories:'Category',units:'Unit'} as const)[table]+' not found');
   }
+  private async lockPriceScope(c:PoolClient,tenantId:string,priceListId:string,productId:string,variantId:string|null){
+    const key=[tenantId,priceListId,productId,variantId??'base'].join(':');
+    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[key]);
+  }
+  private async assertNoPriceOverlap(c:PoolClient,tenantId:string,priceListId:string,productId:string,variantId:string|null,validFrom:string,validTo:string|null,excludeId?:string){
+    const overlap=await c.query(`SELECT id FROM product_prices WHERE tenant_id=$1 AND price_list_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid AND ($7::uuid IS NULL OR id<>$7) AND valid_from<COALESCE($6::timestamptz,'infinity'::timestamptz) AND COALESCE(valid_to,'infinity'::timestamptz)>$5::timestamptz LIMIT 1`,[tenantId,priceListId,productId,variantId,validFrom,validTo,excludeId??null]);
+    if(overlap.rowCount)throw new ConflictException('Price validity period overlaps an existing price for this product/variant');
+  }
   private async unique<T>(work:()=>Promise<T>):Promise<T> {
     try{return await work();}catch(e){if((e as {code?:string}).code==='23505')throw new ConflictException('A record with this code or identifier already exists');throw e;}
   }
@@ -40,7 +48,30 @@ export class CatalogService {
   async createProduct(p:AccessClaims,i:ProductInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.products.create.tenant');if(i.categoryId)await this.exists(c,'categories',i.categoryId,p.tenantId);if(i.baseUnitId)await this.exists(c,'units',i.baseUnitId,p.tenantId);if(i.taxProfileId){const tax=await c.query('SELECT id FROM tax_profiles WHERE id=$1 AND tenant_id=$2 AND is_active=true',[i.taxProfileId,p.tenantId]);if(!tax.rowCount)throw new NotFoundException('Active tax profile not found');}const id=randomUUID();const r=await c.query('INSERT INTO products(id,tenant_id,category_id,base_unit_id,sku,name,description,food_type,hsn_code,tax_profile_id,is_inventory_tracked) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id,sku,name,description,food_type,hsn_code,tax_profile_id,is_inventory_tracked,is_active,category_id,base_unit_id,created_at,updated_at',[id,p.tenantId,i.categoryId??null,i.baseUnitId??null,i.sku??null,i.name,i.description??null,i.foodType,i.hsnCode??null,i.taxProfileId??null,i.isInventoryTracked]);await this.audit(c,p,'catalog.product.created','product',id,{name:i.name,sku:i.sku??null});return {product:r.rows[0]};}));}
   async createVariant(p:AccessClaims,productId:string,i:VariantInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.variants.manage.tenant');await this.exists(c,'products',productId,p.tenantId);if(i.packUnitId)await this.exists(c,'units',i.packUnitId,p.tenantId);const id=randomUUID();const r=await c.query('INSERT INTO product_variants(id,tenant_id,product_id,sku,name,portion_quantity,pack_quantity,pack_unit_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,product_id,sku,name,portion_quantity,pack_quantity,pack_unit_id,is_active',[id,p.tenantId,productId,i.sku??null,i.name,i.portionQuantity??null,i.packQuantity??null,i.packUnitId??null]);await this.audit(c,p,'catalog.variant.created','product_variant',id,{productId,name:i.name});return {variant:r.rows[0]};}));}
   async createBarcode(p:AccessClaims,productId:string,i:BarcodeInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.barcodes.manage.tenant');await this.exists(c,'products',productId,p.tenantId);if(i.variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Variant not found for this product');}if(i.isPrimary)await c.query('UPDATE product_barcodes SET is_primary=false WHERE tenant_id=$1 AND product_id=$2',[p.tenantId,productId]);const id=randomUUID();const r=await c.query('INSERT INTO product_barcodes(id,tenant_id,product_id,variant_id,barcode,symbology,is_primary) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,product_id,variant_id,barcode,symbology,is_primary',[id,p.tenantId,productId,i.variantId??null,i.barcode,i.symbology,i.isPrimary]);await this.audit(c,p,'catalog.barcode.created','product_barcode',id,{barcode:i.barcode});return {barcode:r.rows[0]};}));}
-  async lookupBarcode(p:AccessClaims,barcode:string){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.products.view.tenant');const r=await c.query('SELECT b.barcode,b.symbology,b.is_primary,p.id AS product_id,p.sku,p.name AS product_name,p.food_type,v.id AS variant_id,v.sku AS variant_sku,v.name AS variant_name,v.pack_quantity,v.pack_unit_id FROM product_barcodes b JOIN products p ON p.tenant_id=b.tenant_id AND p.id=b.product_id LEFT JOIN product_variants v ON v.tenant_id=b.tenant_id AND v.id=b.variant_id WHERE b.tenant_id=$1 AND b.barcode=$2 AND p.is_active=true',[p.tenantId,barcode]);if(!r.rowCount)throw new NotFoundException('Barcode not found');return {item:r.rows[0]};});}
+  async updateBarcode(p:AccessClaims,productId:string,barcodeId:string,input:Partial<Pick<BarcodeInput,'barcode'|'variantId'|'symbology'|'isPrimary'>>){
+    return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.barcodes.manage.tenant');
+      const current=await c.query('SELECT id,variant_id FROM product_barcodes WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true FOR UPDATE',[barcodeId,p.tenantId,productId]);
+      if(!current.rowCount)throw new NotFoundException('Active barcode not found');
+      const variantId=Object.prototype.hasOwnProperty.call(input,'variantId')?input.variantId??null:current.rows[0].variant_id;
+      if(variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3 AND is_active=true',[variantId,productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Active variant not found for this product');}
+      const isPrimary=input.isPrimary===true;
+      if(isPrimary)await c.query('UPDATE product_barcodes SET is_primary=false WHERE tenant_id=$1 AND product_id=$2 AND is_active=true',[p.tenantId,productId]);
+      const r=await c.query('UPDATE product_barcodes SET barcode=COALESCE($4,barcode),variant_id=$5,symbology=COALESCE($6,symbology),is_primary=CASE WHEN $7 THEN true ELSE CASE WHEN $8 THEN false ELSE is_primary END END WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,variant_id,barcode,symbology,is_primary,is_active',[barcodeId,p.tenantId,productId,input.barcode??null,variantId,input.symbology??null,Object.prototype.hasOwnProperty.call(input,'isPrimary'),isPrimary]);
+      await this.audit(c,p,'catalog.barcode.updated','product_barcode',barcodeId,{productId,fields:Object.keys(input)});
+      return {barcode:r.rows[0]};
+    }));
+  }
+  async deactivateBarcode(p:AccessClaims,productId:string,barcodeId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.barcodes.manage.tenant');
+      const r=await c.query('UPDATE product_barcodes SET is_active=false,is_primary=false WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true RETURNING id,product_id,barcode,is_active',[barcodeId,p.tenantId,productId]);
+      if(!r.rowCount)throw new NotFoundException('Active barcode not found');
+      await this.audit(c,p,'catalog.barcode.deactivated','product_barcode',barcodeId,{productId});
+      return {barcode:r.rows[0]};
+    });
+  }
+  async lookupBarcode(p:AccessClaims,barcode:string){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.products.view.tenant');const r=await c.query('SELECT b.barcode,b.symbology,b.is_primary,p.id AS product_id,p.sku,p.name AS product_name,p.food_type,v.id AS variant_id,v.sku AS variant_sku,v.name AS variant_name,v.pack_quantity,v.pack_unit_id FROM product_barcodes b JOIN products p ON p.tenant_id=b.tenant_id AND p.id=b.product_id LEFT JOIN product_variants v ON v.tenant_id=b.tenant_id AND v.id=b.variant_id WHERE b.tenant_id=$1 AND b.barcode=$2 AND b.is_active=true AND p.is_active=true AND (v.id IS NULL OR v.is_active=true)',[p.tenantId,barcode]);if(!r.rowCount)throw new NotFoundException('Barcode not found');return {item:r.rows[0]};});}
   async createPriceList(p:AccessClaims,i:PriceListInput){return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.pricing.manage.tenant');const id=randomUUID();const r=await c.query('INSERT INTO price_lists(id,tenant_id,name,channel,currency) VALUES($1,$2,$3,$4,$5) RETURNING id,name,channel,currency,is_active',[id,p.tenantId,i.name,i.channel,i.currency]);await this.audit(c,p,'catalog.price_list.created','price_list',id,{name:i.name,channel:i.channel});return {priceList:r.rows[0]};}));}
   async assignPriceList(p:AccessClaims,priceListId:string,outletId:string,i:{isDefault:boolean}){
     return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
@@ -70,7 +101,25 @@ export class CatalogService {
       return {discount:r.rows[0]};
     }));
   }
-  async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{await this.permission(c,p,'catalog.pricing.manage.tenant');await this.exists(c,'price_lists',priceListId,p.tenantId);await this.exists(c,'products',i.productId,p.tenantId);if(i.variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,i.productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Variant not found for this product');}const id=randomUUID();const r=await c.query('INSERT INTO product_prices(id,tenant_id,price_list_id,product_id,variant_id,amount,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,COALESCE($7::timestamptz,now()),$8) RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[id,p.tenantId,priceListId,i.productId,i.variantId??null,i.amount,i.validFrom??null,i.validTo??null]);await this.audit(c,p,'catalog.price.created','product_price',id,{productId:i.productId,amount:i.amount});return {price:r.rows[0]};});}
+  async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.pricing.manage.tenant');
+      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      await this.exists(c,'products',i.productId,p.tenantId);
+      const variantId=i.variantId??null;
+      if(variantId){
+        const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3 AND is_active=true',[variantId,i.productId,p.tenantId]);
+        if(!v.rowCount)throw new NotFoundException('Active variant not found for this product');
+      }
+      const validFrom=i.validFrom??new Date().toISOString();
+      await this.lockPriceScope(c,p.tenantId,priceListId,i.productId,variantId);
+      await this.assertNoPriceOverlap(c,p.tenantId,priceListId,i.productId,variantId,validFrom,i.validTo??null);
+      const id=randomUUID();
+      const r=await c.query('INSERT INTO product_prices(id,tenant_id,price_list_id,product_id,variant_id,amount,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[id,p.tenantId,priceListId,i.productId,variantId,i.amount,validFrom,i.validTo??null]);
+      await this.audit(c,p,'catalog.price.created','product_price',id,{productId:i.productId,amount:i.amount,validFrom,validTo:i.validTo??null});
+      return {price:r.rows[0]};
+    });
+  }
 
   async getProduct(p:AccessClaims,productId:string){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
@@ -118,7 +167,7 @@ export class CatalogService {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.products.view.tenant');
       await this.exists(c,'products',productId,p.tenantId);
-      const r=await c.query('SELECT id,product_id,variant_id,barcode,symbology,is_primary,created_at FROM product_barcodes WHERE tenant_id=$1 AND product_id=$2 ORDER BY is_primary DESC,barcode',[p.tenantId,productId]);
+      const r=await c.query('SELECT id,product_id,variant_id,barcode,symbology,is_primary,is_active,created_at FROM product_barcodes WHERE tenant_id=$1 AND product_id=$2 ORDER BY is_active DESC,is_primary DESC,barcode',[p.tenantId,productId]);
       return {barcodes:r.rows};
     });
   }
@@ -222,13 +271,16 @@ export class CatalogService {
   async updatePrice(p:AccessClaims,priceListId:string,priceId:string,input:Partial<Pick<PriceInput,'amount'|'validFrom'|'validTo'>>){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.pricing.manage.tenant');
+      const current=await c.query('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_prices WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 FOR UPDATE',[priceId,p.tenantId,priceListId]);
+      if(!current.rowCount)throw new NotFoundException('Price entry not found');
+      const row=current.rows[0];
+      const validFrom=input.validFrom??new Date(row.valid_from).toISOString();
+      const validTo=Object.prototype.hasOwnProperty.call(input,'validTo')?input.validTo??null:(row.valid_to?new Date(row.valid_to).toISOString():null);
+      await this.lockPriceScope(c,p.tenantId,priceListId,row.product_id,row.variant_id??null);
+      await this.assertNoPriceOverlap(c,p.tenantId,priceListId,row.product_id,row.variant_id??null,validFrom,validTo,priceId);
       const hasAmount=Object.prototype.hasOwnProperty.call(input,'amount');
-      const hasValidFrom=Object.prototype.hasOwnProperty.call(input,'validFrom');
-      const hasValidTo=Object.prototype.hasOwnProperty.call(input,'validTo');
-      if(!hasAmount&&!hasValidFrom&&!hasValidTo)throw new ConflictException('No price fields supplied');
-      const result=await c.query('UPDATE product_prices SET amount=CASE WHEN $4 THEN $5 ELSE amount END, valid_from=CASE WHEN $6 THEN $7::timestamptz ELSE valid_from END, valid_to=CASE WHEN $8 THEN $9::timestamptz ELSE valid_to END WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[priceId,p.tenantId,priceListId,hasAmount,input.amount??null,hasValidFrom,input.validFrom??null,hasValidTo,input.validTo??null]);
-      if(!result.rowCount)throw new NotFoundException('Price entry not found');
-      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:[...(hasAmount?['amount']:[]),...(hasValidFrom?['validFrom']:[]),...(hasValidTo?['validTo']:[])]});
+      const result=await c.query('UPDATE product_prices SET amount=CASE WHEN $4 THEN $5 ELSE amount END,valid_from=$6::timestamptz,valid_to=$7::timestamptz WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 RETURNING id,price_list_id,product_id,variant_id,amount,valid_from,valid_to',[priceId,p.tenantId,priceListId,hasAmount,input.amount??null,validFrom,validTo]);
+      await this.audit(c,p,'catalog.price.updated','product_price',priceId,{fields:[...(hasAmount?['amount']:[]),...(Object.prototype.hasOwnProperty.call(input,'validFrom')?['validFrom']:[]),...(Object.prototype.hasOwnProperty.call(input,'validTo')?['validTo']:[])]});
       return {price:result.rows[0]};
     });
   }
