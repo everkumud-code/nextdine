@@ -25,6 +25,8 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /catalog/products/:productId and PATCH /catalog/products/:productId — product detail and partial update.
 - POST /catalog/products/:productId/archive — soft archive; product history remains intact.
 - GET/POST /catalog/products/:productId/variants — list and create pack/portion variants.
+- PATCH /catalog/products/:productId/variants/:variantId — update a variant scoped to its parent product.
+- POST /catalog/products/:productId/variants/:variantId/deactivate — soft-deactivate a variant while preserving historical references.
 - GET/POST /catalog/products/:productId/barcodes and GET /catalog/barcodes/:barcode — list, register and look up barcodes.
 - GET/POST /catalog/price-lists — list and create channel price lists.
 - GET/POST /catalog/price-lists/:priceListId/prices — list and create time-bounded product prices.
