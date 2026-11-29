@@ -44,6 +44,8 @@ jobs:
         run: pnpm --filter @nextdine/api build
       - name: Test GST calculator
         run: pnpm --filter @nextdine/api test:tax
+      - name: Test access-token authorization guard
+        run: pnpm --filter @nextdine/api test:auth
       - name: Build NextDine web workspace
         run: pnpm --filter @nextdine/web build
       - name: Prepare migration role
