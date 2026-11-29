@@ -18,7 +18,8 @@ function service(found = true) {
       if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
       if (sql.includes('UPDATE product_prices')) return { rows: found ? [{ id: 'price' }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('UPDATE product_discounts')) return { rows: found ? [{ id: 'discount', is_active: false }] : [], rowCount: found ? 1 : 0 };
-      if (sql.includes('UPDATE product_variants')) return { rows: found ? [{ id: 'variant', is_active: true }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('UPDATE product_variants SET is_active=false')) return { rows: found ? [{ id: 'variant', is_active: false }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('UPDATE product_variants SET')) return { rows: found ? [{ id: 'variant', is_active: true }] : [], rowCount: found ? 1 : 0 };
       return { rows: [], rowCount: 1 };
     },
     release: () => undefined,
@@ -74,7 +75,7 @@ test('does not update a variant outside its parent product', async () => {
 test('deactivates a variant using a tenant and parent-product scoped update', async () => {
   const { instance, statements } = service();
   const result = await instance.deactivateVariant(principal, '70000000-0000-4000-8000-000000000007', '80000000-0000-4000-8000-000000000008') as { variant: { is_active: boolean } };
-  assert.equal(result.variant.is_active, true);
+  assert.equal(result.variant.is_active, false);
   assert.ok(statements.some(sql => sql.includes('UPDATE product_variants SET is_active=false')));
   assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
 });
