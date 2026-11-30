@@ -54,6 +54,7 @@ Last updated: 2026-11-29
 - POST /api/v1/billing/invoices/:invoiceId/issue — allocate a financial-year invoice number and issue the immutable invoice.
 - GET /api/v1/billing/invoices/:invoiceId — retrieve invoice, item and tax snapshots.
 - Catalog category, unit, product, variant, barcode, price-list, discount and tax-profile endpoints documented in docs/architecture/API.md.
+- GET /api/v1/catalog/outlets/:outletId/price-lists — list only active price lists assigned to an outlet.
 - PATCH /api/v1/catalog/products/:productId/barcodes/:barcodeId — update a barcode.
 - POST /api/v1/catalog/products/:productId/barcodes/:barcodeId/deactivate — soft-deactivate a barcode.
 
@@ -62,7 +63,7 @@ Last updated: 2026-11-29
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Discount authorisation, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
-- POS web checkout is now connected to authenticated outlet, product, price-list, order, payment-tender and recent-order APIs. The server resolves final prices and GST. Inventory availability, discounts, table management, receipt printing and provider-side payment capture remain incomplete.
+- POS web checkout is now connected to authenticated outlet, product, outlet-assigned price-list, order, payment-tender and recent-order APIs. Price-list selection is constrained to the selected outlet. The server resolves final prices and GST. Inventory availability, discounts, table management, receipt printing and provider-side payment capture remain incomplete.
 - POS requires the operator to explicitly select place-of-supply state; the server applies configured tax profiles. This does not replace accountant review of legal place-of-supply treatment.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
 - Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
