@@ -52,6 +52,8 @@ jobs:
         run: pnpm --filter @nextdine/api test:catalog
       - name: Test POS discount calculations
         run: pnpm --filter @nextdine/api test:orders-discounts
+      - name: Test POS order and outlet authorization
+        run: pnpm --filter @nextdine/api test:orders
       - name: Build NextDine web workspace
         run: pnpm --filter @nextdine/web build
       - name: Prepare migration role
