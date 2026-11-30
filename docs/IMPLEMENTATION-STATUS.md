@@ -16,7 +16,8 @@ Last updated: 2026-11-29
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
 - Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment.
-- Product price validity-window overlap prevention, serialized by tenant/price-list/product/variant transaction advisory locks; conflicting active periods are rejected.
+- Product price and discount validity-window overlap prevention, serialized by tenant/price-list/product/variant transaction advisory locks; conflicting active periods are rejected.
+- Discount update lifecycle with tenant/price-list scoping, active-row validation, audit logging and overlap checks.
 - Barcode lifecycle migration adds soft deactivation while preserving historical barcode rows; active primary barcode uniqueness remains database-enforced.
 - Tenant GST profile management with configurable GST/cess rates and product/variant assignment.
 - GST jurisdiction foundation: organization and outlet two-digit GST state codes, with outlet-level override.
@@ -76,7 +77,7 @@ Last updated: 2026-11-29
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
-- Product bulk import/export, discount overlap/stacking policy and discount update lifecycle, outlet price-list reassignment/removal, POS, KOT/KDS, payments, delivery and subscription billing.
+- Product bulk import/export, automatic discount application/stacking and authorisation at checkout, outlet price-list reassignment/removal, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
