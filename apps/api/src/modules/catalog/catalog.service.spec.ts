@@ -16,6 +16,7 @@ function service(found = true) {
     query: async (sql: string) => {
       statements.push(sql);
       if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+      if (sql.includes('SELECT id FROM products WHERE id=$1 AND tenant_id=$2 AND is_active=true')) return { rows: found ? [{ id: 'product' }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_discounts')) return { rows: found ? [{ id: 'discount', product_id: 'product', variant_id: null, valid_from: '2026-01-01T00:00:00.000Z', valid_to: null }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('SELECT id FROM product_discounts WHERE')) return { rows: [], rowCount: 0 };
       if (sql.includes('UPDATE product_discounts SET discount_type=')) return { rows: found ? [{ id: 'discount', discount_value: '10' }] : [], rowCount: found ? 1 : 0 };
@@ -150,4 +151,23 @@ test('rejects overlapping active discount periods', async () => {
     }),
   } as never);
   await assert.rejects(() => overlapService.createDiscount(principal, '40000000-0000-4000-8000-000000000004', { productId: '70000000-0000-4000-8000-000000000007', discountType: 'percentage', discountValue: 10 }), /overlaps an active discount/);
+});
+
+
+test('does not create a variant for an archived product', async () => {
+  const { instance, statements } = service(false);
+  await assert.rejects(
+    () => instance.createVariant(principal, '70000000-0000-4000-8000-000000000007', { name: 'Large' }),
+    NotFoundException,
+  );
+  assert.ok(statements.some(sql => sql.includes('is_active=true')));
+});
+
+test('does not create a barcode for an archived product', async () => {
+  const { instance, statements } = service(false);
+  await assert.rejects(
+    () => instance.createBarcode(principal, '70000000-0000-4000-8000-000000000007', { barcode: '8901234567890', symbology: 'ean13', isPrimary: true }),
+    NotFoundException,
+  );
+  assert.ok(statements.some(sql => sql.includes('is_active=true')));
 });
