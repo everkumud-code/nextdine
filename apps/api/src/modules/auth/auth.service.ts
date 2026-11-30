@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { sign } from 'jsonwebtoken';
 import * as argon2 from 'argon2';
 import { Pool } from 'pg';
+import { withTenantTransaction } from '../../database/tenant-context';
 import { PG_POOL } from '../../database/database.module';
 
 interface SessionIdentity { userId: string; tenantId: string; membershipId: string; role: string; }
@@ -28,10 +29,12 @@ export class AuthService {
     const refreshToken = randomBytes(48).toString('base64url');
     const refreshHash = createHash('sha256').update(refreshToken).digest('hex');
     const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
-    await this.pool.query(
-      'INSERT INTO auth_sessions(id,user_id,tenant_id,membership_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6)',
-      [randomUUID(), identity.userId, identity.tenantId, identity.membershipId, refreshHash, expiresAt],
-    );
+    await withTenantTransaction(this.pool,identity.tenantId,identity.userId,async client=>{
+      await client.query(
+        'INSERT INTO auth_sessions(id,user_id,tenant_id,membership_id,refresh_token_hash,expires_at) VALUES($1,$2,$3,$4,$5,$6)',
+        [randomUUID(),identity.userId,identity.tenantId,identity.membershipId,refreshHash,expiresAt],
+      );
+    });
     return { accessToken: this.accessToken(identity), refreshToken, tokenType: 'Bearer', expiresIn: 900 };
   }
 
@@ -128,6 +131,7 @@ export class AuthService {
     let identity: SessionIdentity | undefined;
     try {
       await client.query('BEGIN');
+      await client.query("SELECT set_config('app.refresh_token_hash',$1,true)",[hash]);
       const session = await client.query(
         'SELECT id,user_id,tenant_id,membership_id,expires_at FROM auth_sessions WHERE refresh_token_hash=$1 AND revoked_at IS NULL FOR UPDATE',
         [hash],
@@ -158,7 +162,18 @@ export class AuthService {
 
   async logout(refreshToken: string) {
     const hash = createHash('sha256').update(refreshToken).digest('hex');
-    await this.pool.query('UPDATE auth_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL', [hash]);
+    const client=await this.pool.connect();
+    try{
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.refresh_token_hash',$1,true)",[hash]);
+      await client.query('UPDATE auth_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL',[hash]);
+      await client.query('COMMIT');
+    }catch(error){
+      await client.query('ROLLBACK').catch(()=>undefined);
+      throw error;
+    }finally{
+      client.release();
+    }
     return { success: true };
   }
 
