@@ -10,6 +10,7 @@ type PriceList={id:string;name:string;channel:string;currency:string;is_active:b
 type Product={id:string;name:string;sku:string|null;category_name:string|null;food_type:string;is_active:boolean};
 type Price={id:string;product_id:string;variant_id:string|null;amount:string|number;valid_from:string;valid_to:string|null};
 type Line=Product&{price:number;quantity:number};
+type PendingPayment={orderId:string;orderNumber:number|string;total:number;paymentKey:string;outletId:string;method:'cash'|'upi'|'card'|'bank_transfer'|'other'};
 const money=(n:number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(n);
 const stateCodes=[['01','Jammu and Kashmir'],['02','Himachal Pradesh'],['03','Punjab'],['04','Chandigarh'],['05','Uttarakhand'],['06','Haryana'],['07','Delhi'],['08','Rajasthan'],['09','Uttar Pradesh'],['10','Bihar'],['11','Sikkim'],['12','Arunachal Pradesh'],['13','Nagaland'],['14','Manipur'],['15','Mizoram'],['16','Tripura'],['17','Meghalaya'],['18','Assam'],['19','West Bengal'],['20','Jharkhand'],['21','Odisha'],['22','Chhattisgarh'],['23','Madhya Pradesh'],['24','Gujarat'],['27','Maharashtra'],['29','Karnataka'],['32','Kerala'],['33','Tamil Nadu'],['36','Telangana'],['37','Andhra Pradesh']] as const;
 export default function Home(){
@@ -19,7 +20,7 @@ export default function Home(){
  const [cart,setCart]=useState<Line[]>([]);const [search,setSearch]=useState('');const [orderType,setOrderType]=useState<'dine_in'|'takeaway'|'delivery'>('dine_in');
  const [stateCode,setStateCode]=useState('');const [table,setTable]=useState('');const [customer,setCustomer]=useState('');const [phone,setPhone]=useState('');
  const [payment,setPayment]=useState<'cash'|'upi'|'card'|'bank_transfer'|'other'>('cash');
- const [busy,setBusy]=useState(false);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [orders,setOrders]=useState<any[]>([]);const [signedOut,setSignedOut]=useState(false);
+ const [busy,setBusy]=useState(false);const [pendingPayment,setPendingPayment]=useState<PendingPayment|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [notice,setNotice]=useState('');const [orders,setOrders]=useState<any[]>([]);const [signedOut,setSignedOut]=useState(false);
  const selectedOutlet=outlets.find(o=>o.id===outletId);
  const loadOrders=useCallback(async(id:string)=>{if(!id)return;const r=await api.get<{orders:any[]}>(`/orders?outletId=${encodeURIComponent(id)}`);setOrders(r.orders);},[]);
  useEffect(()=>{if(!readSession()){setSignedOut(true);setLoading(false);return;}api.get<{outlets:Outlet[]}>('/onboarding/outlets').then(o=>{const active=o.outlets.filter(x=>x.status==='active');setOutlets(active);setOutletId(active[0]?.id||'');}).catch(e=>setError(e.message||'Unable to load workspace')).finally(()=>setLoading(false));},[]);
@@ -29,11 +30,29 @@ export default function Home(){
  const subtotal=cart.reduce((s,x)=>s+x.price*x.quantity,0);
  function add(p:Product&{price:number}){setCart(old=>{const found=old.find(x=>x.id===p.id);return found?old.map(x=>x.id===p.id?{...x,quantity:x.quantity+1}:x):[...old,{...p,quantity:1}];});}
  function qty(id:string,delta:number){setCart(old=>old.map(x=>x.id===id?{...x,quantity:x.quantity+delta}:x).filter(x=>x.quantity>0));}
- async function checkout(){if(!cart.length||!outletId||!priceListId)return; if(!stateCode){setError('Select the place-of-supply state before checkout.');return;}setBusy(true);setError('');setNotice('');
-  try{const key=crypto.randomUUID();const created=await api.post<{order:{id:string;orderNumber?:number;order_number?:number;grandTotal?:number|string;grand_total?:number|string;currency:string}}>('/orders',{outletId,priceListId,orderType,placeOfSupplyStateCode:stateCode,placeOfSupplyBasis:'merchant_confirmed',tableLabel:table||undefined,customerName:customer||undefined,customerPhone:phone||undefined,lines:cart.map(x=>({productId:x.id,quantity:x.quantity}))},key);
-   const order=created.order;const total=Number(order.grandTotal??order.grand_total);const number=order.orderNumber??order.order_number;await api.post(`/orders/${order.id}/payments`,{outletId,method:payment,amount:total},crypto.randomUUID());
-   setNotice(`Order #${number??'—'} created and payment recorded: ${money(total)}`);setCart([]);setTable('');setCustomer('');setPhone('');await loadOrders(outletId);
-  }catch(e){setError(e instanceof Error?e.message:'Checkout failed');}finally{setBusy(false);}
+ async function recordPendingPayment(pending:PendingPayment){
+  setBusy(true);setError('');setNotice('');
+  try{
+   await api.post(`/orders/${pending.orderId}/payments`,{outletId:pending.outletId,method:pending.method,amount:pending.total},pending.paymentKey);
+   setNotice(`Order #${pending.orderNumber??'—'} created and payment recorded: ${money(pending.total)}`);
+   setPendingPayment(null);await loadOrders(pending.outletId);
+  }catch(e){setError(`Order #${pending.orderNumber} is created. Payment is still pending—use Retry payment; do not create the order again. ${e instanceof Error?e.message:''}`);}
+  finally{setBusy(false);}
+ }
+ async function checkout(){
+  if(!cart.length||!outletId||!priceListId||pendingPayment)return;
+  if(!stateCode){setError('Select the place-of-supply state before checkout.');return;}
+  setBusy(true);setError('');setNotice('');
+  try{
+   const key=crypto.randomUUID();
+   const created=await api.post<{order:{id:string;orderNumber?:number;order_number?:number;grandTotal?:number|string;grand_total?:number|string;currency:string}}>('/orders',{outletId,priceListId,orderType,placeOfSupplyStateCode:stateCode,placeOfSupplyBasis:'merchant_confirmed',tableLabel:table||undefined,customerName:customer||undefined,customerPhone:phone||undefined,lines:cart.map(x=>({productId:x.id,quantity:x.quantity}))},key);
+   const order=created.order;
+   const pending:PendingPayment={orderId:order.id,orderNumber:order.orderNumber??order.order_number??'—',total:Number(order.grandTotal??order.grand_total),paymentKey:crypto.randomUUID(),outletId,method:payment};
+   setPendingPayment(pending);setCart([]);setTable('');setCustomer('');setPhone('');
+   setNotice(`Order #${pending.orderNumber} created. Recording payment…`);
+   setBusy(false);
+   await recordPendingPayment(pending);
+  }catch(e){setError(e instanceof Error?e.message:'Checkout failed');setBusy(false);}
  }
  if(signedOut)return <main style={center}><section style={panel}><h1>NextDine POS</h1><p>Sign in to connect to your restaurant workspace.</p><Link href="/login" style={primary}>Sign in</Link></section></main>;
  return <main style={{minHeight:'100vh',background:'#f4f7f3',color:'#1d2922'}}>
@@ -41,7 +60,7 @@ export default function Home(){
   <section style={{padding:24,maxWidth:1500,margin:'auto'}}>
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'end',gap:12,flexWrap:'wrap',marginBottom:20}}><div><div style={{fontSize:10,fontWeight:800,letterSpacing:1.4,color:'#73917a'}}>POINT OF SALE · LIVE API</div><h1 style={{fontSize:28,margin:'6px 0'}}>Restaurant checkout</h1><div style={{fontSize:12,color:'#829087'}}>Server-priced orders, GST snapshots, payments and kitchen tickets.</div></div><div style={{display:'flex',gap:8,alignItems:'center',fontSize:11,color:'#4d8058',background:'#edf5ed',padding:'9px 12px',borderRadius:20}}>● Connected workspace</div></div>
    {loading&&<p>Loading outlets and price lists…</p>}
-   {error&&<p role="alert" style={alert}>{error}</p>}{notice&&<p role="status" style={success}>{notice}</p>}
+   {error&&<p role="alert" style={alert}>{error}</p>}{notice&&<p role="status" style={success}>{notice}</p>}{pendingPayment&&<div style={{...panel,marginBottom:14,borderColor:'#d8bd82'}}><b>Payment pending · Order #{pendingPayment.orderNumber}</b><p style={muted}>Order already exists. Retry records the same tender idempotently; it will not create another order.</p><button disabled={busy} onClick={()=>recordPendingPayment(pendingPayment)} style={primary}>{busy?'Recording…':'Retry payment · '+money(pendingPayment.total)}</button></div>}
    <div style={{display:'grid',gridTemplateColumns:'minmax(0,1.5fr) minmax(320px,.85fr)',gap:16,alignItems:'start'}}>
     <section style={panel}><div style={sectionhead}><div><b>Menu catalogue</b><div style={muted}>Only products with a currently valid base price are shown.</div></div><div style={searchbox}><Search size={15}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search menu…" style={searchinput}/></div></div>
      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:16}}><select value={outletId} onChange={e=>setOutletId(e.target.value)} style={field}><option value="">Select outlet</option>{outlets.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select><select value={priceListId} onChange={e=>setPriceListId(e.target.value)} style={field}><option value="">Select price list</option>{lists.map(l=><option key={l.id} value={l.id}>{l.name} · {l.channel}</option>)}</select></div>
@@ -58,7 +77,7 @@ export default function Home(){
      <div style={{borderTop:'1px solid #edf0ed',paddingTop:13,marginTop:8,display:'flex',justifyContent:'space-between'}}><span>Subtotal before tax</span><b>{money(subtotal)}</b></div>
      <p style={{fontSize:10,color:'#829087',lineHeight:1.5}}>GST and final total are calculated by the server using the configured tax profile and selected place of supply.</p>
      <label style={smalllabel}>Payment method<select value={payment} onChange={e=>setPayment(e.target.value as typeof payment)} style={fieldfull}><option value="cash">Cash</option><option value="upi">UPI (manual tender record)</option><option value="card">Card (manual tender record)</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
-     <button disabled={!cart.length||busy||!outletId||!priceListId} onClick={checkout} style={{...primary,width:'100%',opacity:!cart.length||busy||!outletId||!priceListId ? 0.6 : 1}}>{busy?'Creating order…':<><Wallet size={15}/> Place order & record payment</>}</button>
+     <button disabled={!cart.length||busy||!outletId||!priceListId||!!pendingPayment} onClick={checkout} style={{...primary,width:'100%',opacity:!cart.length||busy||!outletId||!priceListId||!!pendingPayment ? 0.6 : 1}}>{busy?'Creating order…':<><Wallet size={15}/> Place order & record payment</>}</button>
      <p style={{fontSize:10,color:'#9a7c51',lineHeight:1.5}}>This records a merchant-entered payment tender. It does not capture or verify money through a bank or payment gateway.</p>
     </aside>
    </div>
