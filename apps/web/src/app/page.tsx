@@ -29,9 +29,9 @@ export default function Home(){
  function add(p:Product&{price:number}){setCart(old=>{const found=old.find(x=>x.id===p.id);return found?old.map(x=>x.id===p.id?{...x,quantity:x.quantity+1}:x):[...old,{...p,quantity:1}];});}
  function qty(id:string,delta:number){setCart(old=>old.map(x=>x.id===id?{...x,quantity:x.quantity+delta}:x).filter(x=>x.quantity>0));}
  async function checkout(){if(!cart.length||!outletId||!priceListId)return; if(!stateCode){setError('Select the place-of-supply state before checkout.');return;}setBusy(true);setError('');setNotice('');
-  try{const key=crypto.randomUUID();const created=await api.post<{order:{id:string;order_number:number;grand_total:number|string;currency:string}}>('/orders',{outletId,priceListId,orderType,placeOfSupplyStateCode:stateCode,placeOfSupplyBasis:'merchant_confirmed',tableLabel:table||undefined,customerName:customer||undefined,customerPhone:phone||undefined,lines:cart.map(x=>({productId:x.id,quantity:x.quantity}))},key);
-   const order=created.order;await api.post(`/orders/${order.id}/payments`,{outletId,method:payment,amount:Number(order.grand_total)},crypto.randomUUID());
-   setNotice(`Order #${order.order_number} created and payment recorded: ${money(Number(order.grand_total))}`);setCart([]);setTable('');setCustomer('');setPhone('');await loadOrders(outletId);
+  try{const key=crypto.randomUUID();const created=await api.post<{order:{id:string;orderNumber?:number;order_number?:number;grandTotal?:number|string;grand_total?:number|string;currency:string}}>('/orders',{outletId,priceListId,orderType,placeOfSupplyStateCode:stateCode,placeOfSupplyBasis:'merchant_confirmed',tableLabel:table||undefined,customerName:customer||undefined,customerPhone:phone||undefined,lines:cart.map(x=>({productId:x.id,quantity:x.quantity}))},key);
+   const order=created.order;const total=Number(order.grandTotal??order.grand_total);const number=order.orderNumber??order.order_number;await api.post(`/orders/${order.id}/payments`,{outletId,method:payment,amount:total},crypto.randomUUID());
+   setNotice(`Order #${number??'—'} created and payment recorded: ${money(total)}`);setCart([]);setTable('');setCustomer('');setPhone('');await loadOrders(outletId);
   }catch(e){setError(e instanceof Error?e.message:'Checkout failed');}finally{setBusy(false);}
  }
  if(signedOut)return <main style={center}><section style={panel}><h1>NextDine POS</h1><p>Sign in to connect to your restaurant workspace.</p><Link href="/login" style={primary}>Sign in</Link></section></main>;
