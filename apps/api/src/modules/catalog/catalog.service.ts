@@ -178,6 +178,16 @@ export class CatalogService {
       return {priceLists:r.rows};
     });
   }
+  async listOutletPriceLists(p:AccessClaims,outletId:string){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.products.view.tenant');
+      const outlet=await c.query("SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,outletId]);
+      if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
+      const r=await c.query("SELECT pl.id,pl.name,pl.channel,pl.currency,pl.is_active,opl.is_default FROM outlet_price_lists opl JOIN price_lists pl ON pl.tenant_id=opl.tenant_id AND pl.id=opl.price_list_id WHERE opl.tenant_id=$1 AND opl.outlet_id=$2 AND pl.is_active=true ORDER BY opl.is_default DESC,pl.name",[p.tenantId,outletId]);
+      return {priceLists:r.rows};
+    });
+  }
+
   async listPrices(p:AccessClaims,priceListId:string,productId:string|null){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.products.view.tenant');
