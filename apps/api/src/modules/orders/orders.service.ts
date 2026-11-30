@@ -5,6 +5,7 @@ import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
 import { calculateGst } from '../billing/tax-calculator';
+import { calculateDiscount } from './discount-calculator';
 
 type CreateOrderInput = {
   outletId:string; priceListId:string; orderType:'dine_in'|'takeaway'|'delivery';
@@ -68,14 +69,11 @@ export class OrdersService {
         const row=result.rows[0];
         if(!row.effective_tax_profile_id||!row.tax_type) throw new BadRequestException(`Assign an active GST/exempt/non-GST tax profile to product line ${i+1}`);
         const taxType=row.tax_type as 'gst'|'exempt'|'non_gst';
-        const listPricePaise=Math.round((Number(row.unit_price)+Number.EPSILON)*100);
         const discountValue=row.discount_value===null||row.discount_value===undefined?null:Number(row.discount_value);
-        const rawDiscountPaise=row.discount_type==='percentage'
-          ? Math.round(listPricePaise*(discountValue??0)/100)
-          : row.discount_type==='fixed' ? Math.round((discountValue??0)*100) : 0;
-        const discountPerUnitPaise=Math.min(listPricePaise,Math.max(0,rawDiscountPaise));
-        const pricePaise=listPricePaise-discountPerUnitPaise;
-        const discountPaise=Math.round(discountPerUnitPaise*line.quantity);
+        const discount=calculateDiscount({unitPrice:Number(row.unit_price),quantity:line.quantity,discountType:row.discount_type??null,discountValue});
+        const listPricePaise=discount.listUnitPricePaise;
+        const pricePaise=discount.unitPricePaise;
+        const discountPaise=discount.discountAmountPaise;
         const calc=calculateGst({unitPrice:pricePaise/100,quantity:line.quantity,profile:{taxType,gstRate:Number(row.gst_rate??0),cessRate:Number(row.cess_rate??0),taxInclusive:Boolean(row.is_tax_inclusive)},supplierStateCode:supplierState,placeOfSupplyStateCode:input.placeOfSupplyStateCode});
         const linePaise=calc.grossBeforeTaxPaise;
         discountTotalPaise+=discountPaise;
