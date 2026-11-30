@@ -16,6 +16,9 @@ function service(found = true) {
     query: async (sql: string) => {
       statements.push(sql);
       if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+      if (sql.includes('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_discounts')) return { rows: found ? [{ id: 'discount', product_id: 'product', variant_id: null, valid_from: '2026-01-01T00:00:00.000Z', valid_to: null }] : [], rowCount: found ? 1 : 0 };
+      if (sql.includes('SELECT id FROM product_discounts WHERE')) return { rows: [], rowCount: 0 };
+      if (sql.includes('UPDATE product_discounts SET discount_type=')) return { rows: found ? [{ id: 'discount', discount_value: '10' }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_prices')) return { rows: found ? [{ id: 'price', product_id: 'product', variant_id: null, valid_from: '2026-01-01T00:00:00.000Z', valid_to: null }] : [], rowCount: found ? 1 : 0 };
       if (sql.includes('SELECT id FROM product_prices WHERE')) return { rows: [], rowCount: 0 };
       if (sql.includes('UPDATE product_prices')) return { rows: found ? [{ id: 'price' }] : [], rowCount: found ? 1 : 0 };
@@ -122,4 +125,29 @@ test('updates barcode within its product and audits the change', async () => {
   assert.equal(result.barcode.id, 'barcode');
   assert.ok(statements.some(sql => sql.includes('WHERE id=$1 AND tenant_id=$2 AND product_id=$3 AND is_active=true')));
   assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
+});
+
+
+test('updates an active discount within its price list and audits it', async () => {
+  const { instance, statements } = service();
+  const result = await instance.updateDiscount(principal, '40000000-0000-4000-8000-000000000004', '60000000-0000-4000-8000-000000000006', { discountValue: 10 }) as { discount: { id: string } };
+  assert.equal(result.discount.id, 'discount');
+  assert.ok(statements.some(sql => sql.includes('UPDATE product_discounts SET discount_type=')));
+  assert.ok(statements.some(sql => sql.includes('INSERT INTO audit_logs')));
+});
+
+test('rejects overlapping active discount periods', async () => {
+  const overlapService = new CatalogService({
+    connect: async () => ({
+      query: async (sql: string) => {
+        if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+        if (sql.includes('SELECT id FROM price_lists')) return { rows: [{ id: 'list' }], rowCount: 1 };
+        if (sql.includes('SELECT id FROM products')) return { rows: [{ id: 'product' }], rowCount: 1 };
+        if (sql.includes('SELECT id FROM product_discounts WHERE')) return { rows: [{ id: 'overlap' }], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      },
+      release: () => undefined,
+    }),
+  } as never);
+  await assert.rejects(() => overlapService.createDiscount(principal, '40000000-0000-4000-8000-000000000004', { productId: '70000000-0000-4000-8000-000000000007', discountType: 'percentage', discountValue: 10 }), /overlaps an active discount/);
 });
