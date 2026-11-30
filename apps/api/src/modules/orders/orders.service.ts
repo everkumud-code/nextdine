@@ -24,9 +24,25 @@ export class OrdersService {
   private async audit(c:PoolClient,p:AccessClaims,action:string,id:string,metadata:unknown={}) {
     await c.query('INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[p.tenantId,p.sub,action,'order',id,JSON.stringify(metadata)]);
   }
+  /** Tenant-wide outlet permission is explicit; otherwise membership must be assigned to this outlet. */
+  private async assertOutletAccess(c:PoolClient,p:AccessClaims,outletId:string) {
+    const access=await c.query(
+      `SELECT 1 WHERE EXISTS (
+         SELECT 1 FROM user_outlet_assignments
+         WHERE tenant_id=$1 AND membership_id=$2 AND outlet_id=$3
+       ) OR EXISTS (
+         SELECT 1 FROM membership_roles mr
+         JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id
+         WHERE mr.tenant_id=$1 AND mr.membership_id=$2 AND rp.permission_code='outlets.view.tenant'
+       )`,
+      [p.tenantId,p.membershipId,outletId],
+    );
+    if(!access.rowCount) throw new ForbiddenException('Membership is not assigned to this outlet');
+  }
   async create(p:AccessClaims,input:CreateOrderInput) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.create.outlet');
+      await this.assertOutletAccess(c,p,input.outletId);
       const outlet=await c.query("SELECT o.id,o.currency,o.gst_state_code AS outlet_state,org.gst_state_code AS organization_state FROM outlets o JOIN organizations org ON org.tenant_id=o.tenant_id AND org.id=o.organization_id WHERE o.tenant_id=$1 AND o.id=$2 AND o.status='active'",[p.tenantId,input.outletId]);
       if(!outlet.rowCount) throw new NotFoundException('Active outlet not found');
       const supplierState=outlet.rows[0].outlet_state??outlet.rows[0].organization_state;
@@ -103,6 +119,7 @@ export class OrdersService {
   async kitchenQueue(p:AccessClaims,outletId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'kitchen.view.outlet');
+      await this.assertOutletAccess(c,p,outletId);
       const outlet=await c.query('SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2',[p.tenantId,outletId]);
       if(!outlet.rowCount) throw new NotFoundException('Outlet not found');
       const rows=await c.query(`
@@ -124,8 +141,9 @@ export class OrdersService {
   async updateKitchenStatus(p:AccessClaims,ticketId:string,status:'preparing'|'ready'|'served'|'cancelled') {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'kitchen.update.outlet');
-      const found=await c.query('SELECT id,order_id,status FROM kitchen_tickets WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,ticketId]);
+      const found=await c.query('SELECT id,order_id,outlet_id,status FROM kitchen_tickets WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,ticketId]);
       if(!found.rowCount) throw new NotFoundException('Kitchen ticket not found');
+      await this.assertOutletAccess(c,p,found.rows[0].outlet_id);
       const current=found.rows[0].status as string;
       const allowed:Record<string,string[]>={queued:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['served','cancelled'],served:[],cancelled:[]};
       if(!allowed[current]?.includes(status)) throw new ConflictException(`Invalid kitchen ticket transition: ${current} → ${status}`);
@@ -140,8 +158,9 @@ export class OrdersService {
   async detail(p:AccessClaims,orderId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.view.assigned_outlets');
-      const order=await c.query('SELECT id,order_number,order_type,status,table_label,customer_name,customer_phone,subtotal,tax_total,discount_total,grand_total,currency,notes,created_at FROM orders WHERE tenant_id=$1 AND id=$2',[p.tenantId,orderId]);
+      const order=await c.query('SELECT id,outlet_id,order_number,order_type,status,table_label,customer_name,customer_phone,subtotal,tax_total,discount_total,grand_total,currency,notes,created_at FROM orders WHERE tenant_id=$1 AND id=$2',[p.tenantId,orderId]);
       if(!order.rowCount) throw new NotFoundException('Order not found');
+      await this.assertOutletAccess(c,p,order.rows[0].outlet_id);
       const [items,payments,taxLines]=await Promise.all([
         c.query('SELECT id,product_name,sku,quantity,unit_price,line_total,list_unit_price,discount_type,discount_value,discount_amount,hsn_sac_code,taxable_value,tax_type,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax,notes FROM order_items WHERE tenant_id=$1 AND order_id=$2 ORDER BY line_number',[p.tenantId,orderId]),
         c.query('SELECT id,method,status,amount,currency,reference,recorded_at FROM payments WHERE tenant_id=$1 AND order_id=$2 ORDER BY recorded_at',[p.tenantId,orderId]),
@@ -156,6 +175,7 @@ export class OrdersService {
       await this.permission(c,p,'orders.view.assigned_outlets');
       const outlet=await c.query('SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2',[p.tenantId,outletId]);
       if(!outlet.rowCount) throw new NotFoundException('Outlet not found');
+      await this.assertOutletAccess(c,p,outletId);
       const rows=await c.query('SELECT o.id,o.order_number,o.order_type,o.status,o.customer_name,o.subtotal,o.tax_total,o.grand_total,o.currency,o.created_at,kt.id AS kitchen_ticket_id,kt.ticket_number,kt.status AS kitchen_status FROM orders o LEFT JOIN kitchen_tickets kt ON kt.tenant_id=o.tenant_id AND kt.order_id=o.id WHERE o.tenant_id=$1 AND o.outlet_id=$2 ORDER BY o.created_at DESC LIMIT 100',[p.tenantId,outletId]);
       return {orders:rows.rows};
     });
@@ -163,8 +183,9 @@ export class OrdersService {
   async updateStatus(p:AccessClaims,orderId:string,status:'preparing'|'ready'|'served'|'completed'|'cancelled') {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.update.assigned_outlets');
-      const found=await c.query('SELECT id,status FROM orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,orderId]);
+      const found=await c.query('SELECT id,outlet_id,status FROM orders WHERE tenant_id=$1 AND id=$2 FOR UPDATE',[p.tenantId,orderId]);
       if(!found.rowCount) throw new NotFoundException('Order not found');
+      await this.assertOutletAccess(c,p,found.rows[0].outlet_id);
       const current=found.rows[0].status as string;
       const transitions:Record<string,string[]>={placed:['preparing','cancelled'],preparing:['ready','cancelled'],ready:['served','cancelled'],served:['completed'],completed:[],cancelled:[]};
       if(!transitions[current]?.includes(status)) throw new ConflictException(`Invalid order status transition: ${current} → ${status}`);
@@ -178,6 +199,7 @@ export class OrdersService {
   async recordPayment(p:AccessClaims,orderId:string,input:{outletId:string;method:'cash'|'upi'|'card'|'bank_transfer'|'other';amount:number;reference?:string;idempotencyKey:string}) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'payments.record.outlet');
+      await this.assertOutletAccess(c,p,input.outletId);
       const existing=await c.query('SELECT * FROM payments WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,input.outletId,input.idempotencyKey]);
       if(existing.rowCount) {
         if(existing.rows[0].order_id!==orderId) throw new ConflictException('Idempotency key was already used for another order');
