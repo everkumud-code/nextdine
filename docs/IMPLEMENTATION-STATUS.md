@@ -28,7 +28,7 @@ Last updated: 2026-11-30
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage.
+- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage. CI now also runs focused authentication-service lifecycle tests.
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; applies the single active product/variant discount for the selected price list before GST, computes tax using the shared integer-paise calculator, and persists list-price, discount, net-price and tax snapshots on each order line.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
@@ -76,7 +76,7 @@ Last updated: 2026-11-30
 - SMS/WhatsApp OTP verification.
 - Password reset, MFA and social login.
 - Login throttling, lockout policy and full security event monitoring.
-- Full authentication-service integration coverage for registration, concurrent refresh-token rotation/replay, logout, tenant switching and RLS session lifecycle.
+- Authentication service unit coverage added for refresh-token rotation, missing/revoked-session rejection, inactive-membership rejection and logout revocation scoping. Full integration coverage for registration, concurrent refresh-token rotation/replay, tenant switching and end-to-end RLS session lifecycle remains outstanding.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
 - Product bulk import/export, discount authorisation/manager overrides, outlet price-list reassignment/removal, delivery and subscription billing.
