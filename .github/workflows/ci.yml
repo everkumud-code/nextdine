@@ -46,6 +46,8 @@ jobs:
         run: pnpm --filter @nextdine/api test:tax
       - name: Test access-token authorization guard
         run: pnpm --filter @nextdine/api test:auth
+      - name: Test authentication session lifecycle
+        run: pnpm --filter @nextdine/api test:auth-service
       - name: Test staff outlet assignment authorization
         run: pnpm --filter @nextdine/api test:onboarding
       - name: Test catalogue price and discount lifecycle
