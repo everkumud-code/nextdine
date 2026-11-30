@@ -31,7 +31,7 @@ Last updated: 2026-11-29
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; computes GST using the shared integer-paise calculator and persists immutable-at-creation line and aggregate tax snapshots.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
-- Kitchen Display web workspace with New / Preparing / Ready lanes, ticket item notes, elapsed-time indicators and local ticket workflow controls (preview data only).
+- Kitchen Display web workspace connected to the authenticated outlet-scoped kitchen queue API; loads real KOT item snapshots, advances validated ticket states and refreshes the queue every 8 seconds. Push/WebSocket updates and printer routing remain separate items.
 - Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
@@ -58,12 +58,12 @@ Last updated: 2026-11-29
 - POST /api/v1/catalog/products/:productId/barcodes/:barcodeId/deactivate — soft-deactivate a barcode.
 
 ## Not yet implemented — do not assume availability
-- Full live POS and KDS web-to-API integration, catalogue hydration and persisted order/payment display (login screen and API client foundation now exist, but POS still uses preview data).
+- Realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Discount authorisation, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
-- Current web POS is still a frontend preview using demonstration menu and dashboard metrics; it is not yet connected to the API/database/authentication or live inventory. Checkout only demonstrates UI state and does not collect money.
-- Live tax calculation and invoice issue flow are not yet integrated into the POS screen; the 5% tax shown in the preview is illustrative only and must not be used for real invoices.
+- POS web checkout is now connected to authenticated outlet, product, price-list, order, payment-tender and recent-order APIs. The server resolves final prices and GST. Inventory availability, discounts, table management, receipt printing and provider-side payment capture remain incomplete.
+- POS requires the operator to explicitly select place-of-supply state; the server applies configured tax profiles. This does not replace accountant review of legal place-of-supply treatment.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
 - Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
 - Customer master/CRM, verified GSTIN validation and address-based legal place-of-supply determination. The draft requires the merchant/accountant to explicitly supply the place-of-supply state and basis.
