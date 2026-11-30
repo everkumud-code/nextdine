@@ -11,7 +11,7 @@ Last updated: 2026-11-30
 - PostgreSQL platform, tenant, organization, outlet and catalog foundation migrations.
 - Transaction-local tenant/user context and PostgreSQL RLS baseline.
 - Email/password registration using Argon2id password hashing.
-- 15-minute access JWTs and opaque rotating refresh tokens stored as SHA-256 hashes (30-day expiry).
+- 15-minute access JWTs and opaque rotating refresh tokens stored as SHA-256 hashes (30-day expiry); refresh-session reads/revocations are now constrained by an RLS policy requiring the supplied high-entropy refresh-token hash, while inserts require verified transaction-local user/tenant context.
 - Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
@@ -28,12 +28,13 @@ Last updated: 2026-11-30
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Thirteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage.
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; applies the single active product/variant discount for the selected price list before GST, computes tax using the shared integer-paise calculator, and persists list-price, discount, net-price and tax snapshots on each order line.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
 - Kitchen Display web workspace connected to the authenticated outlet-scoped kitchen queue API; loads real KOT item snapshots, advances validated ticket states and refreshes the queue every 8 seconds. Push/WebSocket updates and printer routing remain separate items.
 - Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
+- Outlet-level authorization is enforced across POS order creation/list/detail/status, payment recording and KDS queue/ticket status APIs; access requires an explicit tenant-wide outlet permission or a membership-to-outlet assignment, with focused authorization tests.
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
 - Local Docker Compose, separate runtime/migrator DB roles and migration runner.
 
@@ -75,6 +76,7 @@ Last updated: 2026-11-30
 - SMS/WhatsApp OTP verification.
 - Password reset, MFA and social login.
 - Login throttling, lockout policy and full security event monitoring.
+- Full authentication-service integration coverage for registration, concurrent refresh-token rotation/replay, logout, tenant switching and RLS session lifecycle.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
 - Product bulk import/export, discount authorisation/manager overrides, outlet price-list reassignment/removal, delivery and subscription billing.
