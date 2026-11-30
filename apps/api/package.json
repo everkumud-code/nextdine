@@ -12,7 +12,8 @@
     "test:auth": "pnpm build && node --test dist/modules/auth/access-token.guard.spec.js",
     "test:onboarding": "pnpm build && node --test dist/modules/onboarding/onboarding.service.spec.js",
     "test:catalog": "pnpm build && node --test dist/modules/catalog/catalog.service.spec.js",
-    "test:orders-discounts": "pnpm build && node --test dist/modules/orders/discount-calculator.spec.js"
+    "test:orders-discounts": "pnpm build && node --test dist/modules/orders/discount-calculator.spec.js",
+    "test:orders": "pnpm build && node --test dist/modules/orders/*.spec.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
