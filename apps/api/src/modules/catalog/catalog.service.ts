@@ -29,6 +29,10 @@ export class CatalogService {
     const r=await c.query('SELECT id FROM '+table+' WHERE id=$1 AND tenant_id=$2',[id,tenantId]);
     if(!r.rowCount) throw new NotFoundException(({products:'Product',price_lists:'Price list',categories:'Category',units:'Unit'} as const)[table]+' not found');
   }
+  private async assertNoDiscountOverlap(c:PoolClient,tenantId:string,priceListId:string,productId:string,variantId:string|null,validFrom:string,validTo:string|null,excludeId?:string){
+    const overlap=await c.query("SELECT id FROM product_discounts WHERE tenant_id=$1 AND price_list_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid AND is_active=true AND ($7::uuid IS NULL OR id<>$7) AND valid_from<COALESCE($6::timestamptz,'infinity'::timestamptz) AND COALESCE(valid_to,'infinity'::timestamptz)>$5::timestamptz LIMIT 1",[tenantId,priceListId,productId,variantId,validFrom,validTo,excludeId??null]);
+    if(overlap.rowCount)throw new ConflictException('Discount validity period overlaps an active discount for this product/variant');
+  }
   private async lockPriceScope(c:PoolClient,tenantId:string,priceListId:string,productId:string,variantId:string|null){
     const key=[tenantId,priceListId,productId,variantId??'base'].join(':');
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[key]);
@@ -91,15 +95,33 @@ export class CatalogService {
       await this.permission(c,p,'catalog.pricing.manage.tenant');
       await this.exists(c,'price_lists',priceListId,p.tenantId);
       await this.exists(c,'products',i.productId,p.tenantId);
-      if(i.variantId){
-        const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3',[i.variantId,i.productId,p.tenantId]);
-        if(!v.rowCount)throw new NotFoundException('Variant not found for this product');
-      }
+      const variantId=i.variantId??null;
+      if(variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3 AND is_active=true',[variantId,i.productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Active variant not found for this product');}
+      const validFrom=i.validFrom??new Date().toISOString();
+      await this.lockPriceScope(c,p.tenantId,priceListId,i.productId,variantId);
+      await this.assertNoDiscountOverlap(c,p.tenantId,priceListId,i.productId,variantId,validFrom,i.validTo??null);
       const id=randomUUID();
-      const r=await c.query('INSERT INTO product_discounts(id,tenant_id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,$7,COALESCE($8::timestamptz,now()),$9) RETURNING id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to,is_active',[id,p.tenantId,priceListId,i.productId,i.variantId??null,i.discountType,i.discountValue,i.validFrom??null,i.validTo??null]);
-      await this.audit(c,p,'catalog.discount.created','product_discount',id,{productId:i.productId,discountType:i.discountType,discountValue:i.discountValue});
+      const r=await c.query('INSERT INTO product_discounts(id,tenant_id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to,is_active',[id,p.tenantId,priceListId,i.productId,variantId,i.discountType,i.discountValue,validFrom,i.validTo??null]);
+      await this.audit(c,p,'catalog.discount.created','product_discount',id,{productId:i.productId,discountType:i.discountType,discountValue:i.discountValue,validFrom,validTo:i.validTo??null});
       return {discount:r.rows[0]};
     }));
+  }
+  async updateDiscount(p:AccessClaims,priceListId:string,discountId:string,input:Partial<Pick<DiscountInput,'discountType'|'discountValue'|'validFrom'|'validTo'>>){
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'catalog.pricing.manage.tenant');
+      const current=await c.query('SELECT id,product_id,variant_id,valid_from,valid_to FROM product_discounts WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 AND is_active=true FOR UPDATE',[discountId,p.tenantId,priceListId]);
+      if(!current.rowCount)throw new NotFoundException('Active discount not found');
+      const row=current.rows[0];
+      const validFrom=input.validFrom??new Date(row.valid_from).toISOString();
+      const validTo=Object.prototype.hasOwnProperty.call(input,'validTo')?input.validTo??null:(row.valid_to?new Date(row.valid_to).toISOString():null);
+      await this.lockPriceScope(c,p.tenantId,priceListId,row.product_id,row.variant_id??null);
+      await this.assertNoDiscountOverlap(c,p.tenantId,priceListId,row.product_id,row.variant_id??null,validFrom,validTo,discountId);
+      const hasType=Object.prototype.hasOwnProperty.call(input,'discountType');
+      const hasValue=Object.prototype.hasOwnProperty.call(input,'discountValue');
+      const result=await c.query('UPDATE product_discounts SET discount_type=CASE WHEN $4 THEN $5 ELSE discount_type END,discount_value=CASE WHEN $6 THEN $7 ELSE discount_value END,valid_from=$8::timestamptz,valid_to=$9::timestamptz WHERE id=$1 AND tenant_id=$2 AND price_list_id=$3 AND is_active=true RETURNING id,price_list_id,product_id,variant_id,discount_type,discount_value,valid_from,valid_to,is_active',[discountId,p.tenantId,priceListId,hasType,input.discountType??null,hasValue,input.discountValue??null,validFrom,validTo]);
+      await this.audit(c,p,'catalog.discount.updated','product_discount',discountId,{fields:Object.keys(input)});
+      return {discount:result.rows[0]};
+    });
   }
   async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
