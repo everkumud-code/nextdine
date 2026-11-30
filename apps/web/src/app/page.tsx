@@ -57,7 +57,7 @@ export default function Home(){
      <div style={{borderTop:'1px solid #edf0ed',paddingTop:13,marginTop:8,display:'flex',justifyContent:'space-between'}}><span>Subtotal before tax</span><b>{money(subtotal)}</b></div>
      <p style={{fontSize:10,color:'#829087',lineHeight:1.5}}>GST and final total are calculated by the server using the configured tax profile and selected place of supply.</p>
      <label style={smalllabel}>Payment method<select value={payment} onChange={e=>setPayment(e.target.value as typeof payment)} style={fieldfull}><option value="cash">Cash</option><option value="upi">UPI (manual tender record)</option><option value="card">Card (manual tender record)</option><option value="bank_transfer">Bank transfer</option><option value="other">Other</option></select></label>
-     <button disabled={!cart.length||busy||!outletId||!priceListId} onClick={checkout} style={{...primary,width:'100%',opacity:!cart.length||busy||!outletId||!priceListId?.6:1}}>{busy?'Creating order…':<><Wallet size={15}/> Place order & record payment</>}</button>
+     <button disabled={!cart.length||busy||!outletId||!priceListId} onClick={checkout} style={{...primary,width:'100%',opacity:!cart.length||busy||!outletId||!priceListId ? 0.6 : 1}}>{busy?'Creating order…':<><Wallet size={15}/> Place order & record payment</>}</button>
      <p style={{fontSize:10,color:'#9a7c51',lineHeight:1.5}}>This records a merchant-entered payment tender. It does not capture or verify money through a bank or payment gateway.</p>
     </aside>
    </div>
