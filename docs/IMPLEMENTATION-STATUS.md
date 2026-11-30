@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 2026-11-29
+Last updated: 2026-11-30
 
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
@@ -28,8 +28,8 @@ Last updated: 2026-11-29
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Twelve PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
-- POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; computes GST using the shared integer-paise calculator and persists immutable-at-creation line and aggregate tax snapshots.
+- Thirteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI.
+- POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; applies the single active product/variant discount for the selected price list before GST, computes tax using the shared integer-paise calculator, and persists list-price, discount, net-price and tax snapshots on each order line.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
 - Kitchen Display web workspace connected to the authenticated outlet-scoped kitchen queue API; loads real KOT item snapshots, advances validated ticket states and refreshes the queue every 8 seconds. Push/WebSocket updates and printer routing remain separate items.
@@ -63,11 +63,11 @@ Last updated: 2026-11-29
 - Realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
-- Discount authorisation, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
-- POS web checkout is now connected to authenticated outlet, product, outlet-assigned price-list, order, payment-tender and recent-order APIs. Price-list selection is constrained to the selected outlet. The server resolves final prices and GST. Inventory availability, discounts, table management, receipt printing and provider-side payment capture remain incomplete.
+- Discount authorisation/manager overrides, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
+- POS web checkout is now connected to authenticated outlet, product, outlet-assigned price-list, order, payment-tender and recent-order APIs. Price-list selection is constrained to the selected outlet. The server resolves final prices, active catalogue discounts and GST. Inventory availability, table management, receipt printing and provider-side payment capture remain incomplete.
 - POS requires the operator to explicitly select place-of-supply state; the server applies configured tax profiles. This does not replace accountant review of legal place-of-supply treatment.
 - Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
-- Discounts at invoice checkout; current invoice draft uses active catalogue price and GST profile only.
+- Discounts in invoice draft/issue workflow; current invoice draft uses active catalogue price and GST profile only.
 - Customer master/CRM, verified GSTIN validation and address-based legal place-of-supply determination. The draft requires the merchant/accountant to explicitly supply the place-of-supply state and basis.
 - GST registration validation, e-invoice/IRN, e-way bill, GSTR reporting and accountant-reviewed statutory compliance.
 - The GST calculator and invoice workflow are foundational; they are not a complete legally compliant invoicing workflow. Supply classification, place of supply, HSN/SAC and tax treatment require accountant review for the applicable transaction.
@@ -77,7 +77,7 @@ Last updated: 2026-11-29
 - Login throttling, lockout policy and full security event monitoring.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
-- Product bulk import/export, automatic discount application/stacking and authorisation at checkout, outlet price-list reassignment/removal, delivery and subscription billing.
+- Product bulk import/export, discount authorisation/manager overrides, outlet price-list reassignment/removal, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
