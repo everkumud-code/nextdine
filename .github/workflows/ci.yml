@@ -84,15 +84,35 @@ jobs:
           CREATE ROLE nextdine_rls_tester NOLOGIN NOSUPERUSER NOBYPASSRLS;
           GRANT USAGE ON SCHEMA public TO nextdine_rls_tester;
           GRANT SELECT, INSERT ON products TO nextdine_rls_tester;
+          GRANT SELECT ON auth_sessions TO nextdine_rls_tester;
           INSERT INTO tenants (id,slug,legal_name,display_name) VALUES
             ('10000000-0000-4000-8000-000000000001','rls-tenant-a','Tenant A Ltd','Tenant A'),
             ('20000000-0000-4000-8000-000000000002','rls-tenant-b','Tenant B Ltd','Tenant B');
+          INSERT INTO users (id,email,full_name) VALUES
+            ('10000000-0000-4000-8000-000000000101','rls-user-a@example.test','RLS User A');
+          INSERT INTO tenant_memberships (id,tenant_id,user_id,status,joined_at) VALUES
+            ('10000000-0000-4000-8000-000000000111','10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000101','active',now());
+          INSERT INTO auth_sessions (id,user_id,tenant_id,membership_id,refresh_token_hash,expires_at) VALUES
+            ('10000000-0000-4000-8000-000000000121','10000000-0000-4000-8000-000000000101','10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000111','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',now()+interval '1 day');
           INSERT INTO products (id,tenant_id,name) VALUES
             ('10000000-0000-4000-8000-000000000011','10000000-0000-4000-8000-000000000001','Tenant A Product'),
             ('20000000-0000-4000-8000-000000000022','20000000-0000-4000-8000-000000000002','Tenant B Product');
           BEGIN;
           SET LOCAL ROLE nextdine_rls_tester;
           SELECT set_config('app.tenant_id','10000000-0000-4000-8000-000000000001',true);
+          DO $session$
+          DECLARE visible_count integer;
+          BEGIN
+            SELECT count(*) INTO visible_count FROM auth_sessions;
+            IF visible_count <> 0 THEN
+              RAISE EXCEPTION 'Refresh sessions must be hidden without the matching token hash';
+            END IF;
+            PERFORM set_config('app.refresh_token_hash','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',true);
+            SELECT count(*) INTO visible_count FROM auth_sessions;
+            IF visible_count <> 1 THEN
+              RAISE EXCEPTION 'The matching refresh token hash should reveal exactly one session; saw %', visible_count;
+            END IF;
+          END $session$;
           DO $body$
           DECLARE visible_count integer;
           BEGIN
