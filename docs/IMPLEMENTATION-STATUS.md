@@ -81,7 +81,7 @@ Last updated: 2026-12-02
 - Authentication service unit coverage added for refresh-token rotation, missing/revoked-session rejection, inactive-membership rejection and logout revocation scoping. Full integration coverage for registration, concurrent refresh-token rotation/replay, tenant switching and end-to-end RLS session lifecycle remains outstanding.
 - Full outlet assignment administration and user invitation workflow.
 - Automated integration tests for invoice lifecycle and authentication.
-- Product bulk import/export, discount authorisation/manager overrides, purchase receiving/vendor bills, recipe-based ingredient consumption, stock transfers between outlets, cancelled-order reversal tests and purchase receiving/vendor bills, outlet price-list reassignment/removal, delivery and subscription billing.
+- Product bulk import/export, discount authorisation/manager overrides, purchase returns and supplier credit notes, recipe-based ingredient consumption, stock transfers between outlets, cancelled-order reversal tests, outlet price-list reassignment/removal, delivery and subscription billing.
 - Production secrets management, managed database deployment, backups and monitoring.
 
 ## Release gate
