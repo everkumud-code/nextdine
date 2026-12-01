@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback,useEffect,useMemo,useState } from 'react';
 import { api,readSession } from '@/lib/api-client';
-import { Activity,ArrowUpRight,Bell,ChefHat,Clock3,LogOut,Plus,Search,ShoppingCart,Trash2,Wallet } from 'lucide-react';
+import { Activity,ArrowUpRight,Bell,ChefHat,Clock3,LogOut,Plus,Search,ShoppingCart,Trash2,Wallet,Package } from 'lucide-react';
 
 type Outlet={id:string;name:string;code:string;currency:string;status:string};
 type PriceList={id:string;name:string;channel:string;currency:string;is_active:boolean};
@@ -56,7 +56,7 @@ export default function Home(){
  }
  if(signedOut)return <main style={center}><section style={panel}><h1>NextDine POS</h1><p>Sign in to connect to your restaurant workspace.</p><Link href="/login" style={primary}>Sign in</Link></section></main>;
  return <main style={{minHeight:'100vh',background:'#f4f7f3',color:'#1d2922'}}>
-  <header style={header}><div style={{display:'flex',alignItems:'center',gap:11}}><div style={logo}>N</div><div><b style={{fontSize:17}}>NextDine</b><div style={{fontSize:10,color:'#829087'}}>Restaurant Operating System</div></div></div><div style={{display:'flex',gap:10,alignItems:'center'}}><Link href="/kds" style={navlink}><ChefHat size={15}/> Kitchen Display</Link><Link href="/cash-register" style={navlink}><Wallet size={15}/> Cash Register</Link><button onClick={()=>{window.location.href='/login';}} style={navlink}><LogOut size={15}/> Sign in</button></div></header>
+  <header style={header}><div style={{display:'flex',alignItems:'center',gap:11}}><div style={logo}>N</div><div><b style={{fontSize:17}}>NextDine</b><div style={{fontSize:10,color:'#829087'}}>Restaurant Operating System</div></div></div><div style={{display:'flex',gap:10,alignItems:'center'}}><Link href="/kds" style={navlink}><ChefHat size={15}/> Kitchen Display</Link><Link href="/cash-register" style={navlink}><Wallet size={15}/> Cash Register</Link><Link href="/inventory" style={navlink}><Package size={15}/> Inventory</Link><button onClick={()=>{window.location.href='/login';}} style={navlink}><LogOut size={15}/> Sign in</button></div></header>
   <section style={{padding:24,maxWidth:1500,margin:'auto'}}>
    <div style={{display:'flex',justifyContent:'space-between',alignItems:'end',gap:12,flexWrap:'wrap',marginBottom:20}}><div><div style={{fontSize:10,fontWeight:800,letterSpacing:1.4,color:'#73917a'}}>POINT OF SALE · LIVE API</div><h1 style={{fontSize:28,margin:'6px 0'}}>Restaurant checkout</h1><div style={{fontSize:12,color:'#829087'}}>Server-priced orders, GST snapshots, payments and kitchen tickets.</div></div><div style={{display:'flex',gap:8,alignItems:'center',fontSize:11,color:'#4d8058',background:'#edf5ed',padding:'9px 12px',borderRadius:20}}>● Connected workspace</div></div>
    {loading&&<p>Loading outlets and price lists…</p>}
