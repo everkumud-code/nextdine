@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { calculateStockMovement } from './inventory.calculator';
+
+test('opening and inbound adjustments increase on-hand stock',()=>{
+  assert.deepEqual(calculateStockMovement('0.0000',12.5,'opening',3),{quantityDelta:'12.5000',quantityAfter:'12.5000'});
+  assert.deepEqual(calculateStockMovement('12.5000',2.25,'adjustment_in',3),{quantityDelta:'2.2500',quantityAfter:'14.7500'});
+});
+
+test('outbound adjustments and wastage reduce stock exactly',()=>{
+  assert.deepEqual(calculateStockMovement('10.0000',1.25,'wastage',3),{quantityDelta:'-1.2500',quantityAfter:'8.7500'});
+});
+
+test('stock movement cannot create a negative balance',()=>{
+  assert.throws(()=>calculateStockMovement('1.0000',1.0001,'adjustment_out',4),/Insufficient stock/);
+});
+
+test('unit precision is enforced',()=>{
+  assert.throws(()=>calculateStockMovement('5.0000',1.234,'adjustment_in',2),/decimal places/);
+});
+
+test('sub-unit arithmetic avoids floating-point drift',()=>{
+  assert.deepEqual(calculateStockMovement('0.1000',0.2,'return_in',3),{quantityDelta:'0.2000',quantityAfter:'0.3000'});
+});
