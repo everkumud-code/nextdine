@@ -211,7 +211,14 @@ export class OrdersService {
       const paid=await c.query("SELECT COALESCE(SUM(amount),0)::numeric AS amount FROM payments WHERE tenant_id=$1 AND order_id=$2 AND status='recorded'",[p.tenantId,orderId]);
       const remaining=Number(order.rows[0].grand_total)-Number(paid.rows[0].amount);
       if(input.amount>remaining+0.00001) throw new BadRequestException('Payment exceeds the outstanding order balance');
-      const result=await c.query("INSERT INTO payments(tenant_id,outlet_id,order_id,method,amount,currency,reference,idempotency_key,recorded_by,status) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'recorded') RETURNING id,method,status,amount,currency,reference,recorded_at",[p.tenantId,input.outletId,orderId,input.method,input.amount.toFixed(2),order.rows[0].currency,input.reference??null,input.idempotencyKey,p.sub]);
+      // Link cash tenders to the active register so the day-close expected balance is reconcilable.
+      // Cash taken outside an opened register remains recorded but is intentionally not counted in a drawer.
+      let cashRegisterSessionId:string|null=null;
+      if(input.method==='cash') {
+        const activeSession=await c.query("SELECT id FROM cash_register_sessions WHERE tenant_id=$1 AND outlet_id=$2 AND status='open' FOR UPDATE",[p.tenantId,input.outletId]);
+        if(activeSession.rowCount) cashRegisterSessionId=activeSession.rows[0].id;
+      }
+      const result=await c.query("INSERT INTO payments(tenant_id,outlet_id,order_id,method,amount,currency,reference,idempotency_key,recorded_by,status,cash_register_session_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'recorded',$10) RETURNING id,method,status,amount,currency,reference,recorded_at,cash_register_session_id",[p.tenantId,input.outletId,orderId,input.method,input.amount.toFixed(2),order.rows[0].currency,input.reference??null,input.idempotencyKey,p.sub,cashRegisterSessionId]);
       await this.audit(c,p,'pos.payment.recorded',result.rows[0].id,{orderId,method:input.method,amount:input.amount});
       return {payment:result.rows[0],replayed:false};
     });
