@@ -57,12 +57,12 @@ Tenant selection may be requested by the client only among memberships already a
 - POST /inventory/:outletId/movements — record an idempotent opening, adjustment, wastage or return movement; quantity delta is derived server-side, unit precision is enforced, and negative stock is rejected.
 - POS order creation deducts inventory-tracked product quantities inside the order transaction and appends a `sale` movement. Checkout fails atomically if available stock is insufficient; replayed order idempotency keys do not deduct stock twice.
 - Cancelling an order or its kitchen ticket restores the sold tracked quantities through compensating `return_in` movements in the same transaction as the status change.
-- Inventory stock balances and movement ledger are tenant RLS protected. Ledger rows are append-only; corrections require compensating movements. Only products marked inventory-tracked with a base unit can receive stock movements.
+- Inventory stock balances and movement ledger are tenant RLS protected. Ledger rows are append-only; corrections require compensating movements. Only products marked inventory-tracked with a base unit can receive stock movements. POS sales post `sale` movements, supplier GRNs post `purchase_in`, and order cancellations post compensating `return_in` movements.
 - Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
-- GET /health — API liveness.
+- GET /vendors and POST /vendors — tenant-scoped supplier master and opening payable/advance entries.\n- GET /vendors/:vendorId/ledger — immutable supplier statement with running payable balance.\n- GET /purchases/:outletId/receipts — outlet-scoped GRN history.\n- POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction.\n- POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.\n- GET /health — API liveness.
 
 ## Planned API domains
-/platform/tenants, /platform/plans, /organizations, /brands, /users, /roles, /permissions, /outlets, /tables, /orders, /pos, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /purchases, /vendors, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
+/platform/tenants, /platform/plans, /organizations, /brands, /users, /roles, /permissions, /outlets, /tables, /orders, /pos, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
 
 These planned domains are not implemented until DTO validation, tests and authorization scopes are present.
 
