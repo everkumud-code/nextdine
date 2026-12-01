@@ -26,3 +26,5 @@ test('unit precision is enforced',()=>{
 test('sub-unit arithmetic avoids floating-point drift',()=>{
   assert.deepEqual(calculateStockMovement('0.1000',0.2,'return_in',3),{quantityDelta:'0.2000',quantityAfter:'0.3000'});
 });
+
+test('purchase receipt movement increases outlet stock',()=>{\n  assert.deepEqual(calculateStockMovement('3.0000',4.5,'purchase_in',3),{quantityDelta:'4.5000',quantityAfter:'7.5000'});\n});\n
