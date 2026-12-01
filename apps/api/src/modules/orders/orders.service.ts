@@ -173,7 +173,30 @@ export class OrdersService {
       await c.query('UPDATE kitchen_ticket_items SET status=$3 WHERE tenant_id=$1 AND ticket_id=$2',[p.tenantId,ticketId,status]);
       const orderStatus=status==='preparing'?'preparing':status==='ready'?'ready':status==='served'?'served':status==='cancelled'?'cancelled':null;
       if(orderStatus) await c.query('UPDATE orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2',[p.tenantId,found.rows[0].order_id,orderStatus]);
-      await this.audit(c,p,'kitchen.ticket.status_changed',ticketId,{from:current,to:status,orderId:found.rows[0].order_id});
+      let stockReversals=0;
+      if(status==='cancelled'){
+        const sales=await c.query(`SELECT id,product_id,variant_id,quantity_delta FROM inventory_movements
+          WHERE tenant_id=$1 AND outlet_id=$2 AND movement_type='sale' AND idempotency_key LIKE $3
+          ORDER BY created_at FOR UPDATE`,[p.tenantId,found.rows[0].outlet_id,`pos:${found.rows[0].order_id}:%`]);
+        for(const sale of sales.rows){
+          const quantity=String(sale.quantity_delta).replace(/^-/,'');
+          await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand)
+            VALUES($1,$2,$3,$4,0) ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,
+            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id]);
+          const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances
+            WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,
+            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id]);
+          const reversal=calculateStockMovement(balance.rows[0].quantity_on_hand,quantity,'return_in',4);
+          await c.query(`INSERT INTO inventory_movements(tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,reason,reference,idempotency_key,recorded_by)
+            VALUES($1,$2,$3,$4,'return_in',$5,$6,'POS order cancelled',$7,$8,$9)`,
+            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id,reversal.quantityDelta,reversal.quantityAfter,ticketId,`cancel:${ticketId}:${sale.id}`,p.sub]);
+          await c.query(`UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now()
+            WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid`,
+            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id,reversal.quantityAfter]);
+          stockReversals++;
+        }
+      }
+      await this.audit(c,p,'kitchen.ticket.status_changed',ticketId,{from:current,to:status,orderId:found.rows[0].order_id,stockReversals});
       return {ticket:updated.rows[0]};
     });
   }
