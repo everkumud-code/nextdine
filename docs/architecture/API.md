@@ -55,6 +55,7 @@ Tenant selection may be requested by the client only among memberships already a
 - Cash payments made while a register is open link to that session; non-cash tenders are excluded from drawer cash. Cash-register tables are tenant RLS protected.
 - GET /inventory/:outletId/stock?search= — list outlet stock balances and the latest movement ledger for tracked products.
 - POST /inventory/:outletId/movements — record an idempotent opening, adjustment, wastage or return movement; quantity delta is derived server-side, unit precision is enforced, and negative stock is rejected.
+- POS order creation deducts inventory-tracked product quantities inside the order transaction and appends a `sale` movement. Checkout fails atomically if available stock is insufficient; replayed order idempotency keys do not deduct stock twice.
 - Inventory stock balances and movement ledger are tenant RLS protected. Ledger rows are append-only; corrections require compensating movements. Only products marked inventory-tracked with a base unit can receive stock movements.
 - Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
 - GET /health — API liveness.
