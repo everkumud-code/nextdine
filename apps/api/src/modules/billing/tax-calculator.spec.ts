@@ -68,3 +68,43 @@ test('rejects missing or malformed GST jurisdiction codes', () => {
     supplierStateCode: 'JH', placeOfSupplyStateCode: '20',
   }), /two-digit GST state code/);
 });
+
+test('keeps fractional quantities and odd-paise GST totals reconcilable', () => {
+  const result = calculateGst({
+    unitPrice: 0.1, quantity: 1.5, profile,
+    supplierStateCode: '20', placeOfSupplyStateCode: '20',
+  });
+  assert.equal(result.unitPricePaise, 10);
+  assert.equal(result.grossBeforeTaxPaise, 15);
+  assert.equal(result.cgstPaise, 0);
+  assert.equal(result.sgstPaise, 1);
+  assert.equal(result.totalTaxPaise, 1);
+  assert.equal(result.totalPaise, 16);
+  assert.equal(result.taxableValuePaise + result.totalTaxPaise + result.roundingAdjustmentPaise, result.totalPaise);
+});
+
+test('extracts GST and cess together from a tax-inclusive amount', () => {
+  const result = calculateGst({
+    unitPrice: 106, quantity: 1,
+    profile: { ...profile, cessRate: 1, taxInclusive: true },
+    supplierStateCode: '20', placeOfSupplyStateCode: '20',
+  });
+  assert.equal(result.taxableValuePaise, 10000);
+  assert.equal(result.cgstPaise, 250);
+  assert.equal(result.sgstPaise, 250);
+  assert.equal(result.cessPaise, 100);
+  assert.equal(result.totalTaxPaise, 600);
+  assert.equal(result.totalPaise, 10600);
+  assert.equal(result.roundingAdjustmentPaise, 0);
+});
+
+test('rejects invalid GST rates and non-positive quantities', () => {
+  assert.throws(() => calculateGst({
+    unitPrice: 100, quantity: 1, profile: { ...profile, gstRate: 101 },
+    supplierStateCode: '20', placeOfSupplyStateCode: '20',
+  }), /gstRate must be between 0 and 100/);
+  assert.throws(() => calculateGst({
+    unitPrice: 100, quantity: 0, profile,
+    supplierStateCode: '20', placeOfSupplyStateCode: '20',
+  }), /quantity must be greater than zero/);
+});
