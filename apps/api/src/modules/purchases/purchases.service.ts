@@ -68,6 +68,18 @@ export class PurchasesService{
    return {vendor:{id,name:i.name}};
   });
  }
+ async vendorLedger(p:AccessClaims,vendorId:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'vendors.view.tenant');
+   const vendor=await c.query('SELECT id,name,gstin,phone FROM vendors WHERE tenant_id=$1 AND id=$2',[p.tenantId,vendorId]);
+   if(!vendor.rowCount)throw new NotFoundException('Vendor not found');
+   const entries=await c.query(`SELECT id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,created_at,
+    SUM(credit_amount-debit_amount) OVER(ORDER BY created_at,id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)::numeric(14,2) AS running_balance
+    FROM vendor_ledger_entries WHERE tenant_id=$1 AND vendor_id=$2 ORDER BY created_at,id LIMIT 1000`,[p.tenantId,vendorId]);
+   const total=await c.query('SELECT COALESCE(SUM(credit_amount-debit_amount),0)::numeric(14,2) AS outstanding FROM vendor_ledger_entries WHERE tenant_id=$1 AND vendor_id=$2',[p.tenantId,vendorId]);
+   return {vendor:vendor.rows[0],entries:entries.rows,outstanding:total.rows[0].outstanding};
+  });
+ }
  async listReceipts(p:AccessClaims,outletId:string){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
    await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
