@@ -171,3 +171,24 @@ test('does not create a barcode for an archived product', async () => {
   );
   assert.ok(statements.some(sql => sql.includes('is_active=true')));
 });
+
+test('does not attach a barcode to an inactive variant', async () => {
+  const statements: string[] = [];
+  const instance = new CatalogService({
+    connect: async () => ({
+      query: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+        if (sql.includes('SELECT id FROM products WHERE id=$1 AND tenant_id=$2 AND is_active=true')) return { rows: [{ id: 'product' }], rowCount: 1 };
+        if (sql.includes('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3 AND is_active=true')) return { rows: [], rowCount: 0 };
+        return { rows: [], rowCount: 1 };
+      },
+      release: () => undefined,
+    }),
+  } as never);
+  await assert.rejects(
+    () => instance.createBarcode(principal, '70000000-0000-4000-8000-000000000007', { barcode: '8901234567890', variantId: '80000000-0000-4000-8000-000000000008', symbology: 'ean13', isPrimary: true }),
+    NotFoundException,
+  );
+  assert.ok(statements.some(sql => sql.includes('product_variants') && sql.includes('is_active=true')));
+});
