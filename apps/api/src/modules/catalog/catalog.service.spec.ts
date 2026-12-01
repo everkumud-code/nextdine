@@ -192,3 +192,39 @@ test('does not attach a barcode to an inactive variant', async () => {
   );
   assert.ok(statements.some(sql => sql.includes('product_variants') && sql.includes('is_active=true')));
 });
+
+test('does not create a price on an inactive price list', async () => {
+  const statements: string[] = [];
+  const instance = new CatalogService({
+    connect: async () => ({
+      query: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+        if (sql.includes('SELECT id FROM price_lists WHERE id=$1 AND tenant_id=$2 AND is_active=true')) return { rows: [], rowCount: 0 };
+        return { rows: [{ id: 'product' }], rowCount: 1 };
+      },
+      release: () => undefined,
+    }),
+  } as never);
+  await assert.rejects(() => instance.setPrice(principal, '40000000-0000-4000-8000-000000000004', { productId: '70000000-0000-4000-8000-000000000007', amount: 100 }), NotFoundException);
+  assert.ok(statements.some(sql => sql.includes('price_lists') && sql.includes('is_active=true')));
+  assert.ok(!statements.some(sql => sql.includes('INSERT INTO product_prices')));
+});
+
+test('does not create a discount on an inactive price list', async () => {
+  const statements: string[] = [];
+  const instance = new CatalogService({
+    connect: async () => ({
+      query: async (sql: string) => {
+        statements.push(sql);
+        if (sql.includes('SELECT 1 FROM membership_roles')) return { rows: [{}], rowCount: 1 };
+        if (sql.includes('SELECT id FROM price_lists WHERE id=$1 AND tenant_id=$2 AND is_active=true')) return { rows: [], rowCount: 0 };
+        return { rows: [{ id: 'product' }], rowCount: 1 };
+      },
+      release: () => undefined,
+    }),
+  } as never);
+  await assert.rejects(() => instance.createDiscount(principal, '40000000-0000-4000-8000-000000000004', { productId: '70000000-0000-4000-8000-000000000007', discountType: 'percentage', discountValue: 10 }), NotFoundException);
+  assert.ok(statements.some(sql => sql.includes('price_lists') && sql.includes('is_active=true')));
+  assert.ok(!statements.some(sql => sql.includes('INSERT INTO product_discounts')));
+});
