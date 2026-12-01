@@ -7,8 +7,9 @@ import { OnboardingModule } from './onboarding/onboarding.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { BillingModule } from './billing/billing.module';
 import { OrdersModule } from './orders/orders.module';
+import { CashRegisterModule } from './cash-register/cash-register.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule, CashRegisterModule],
 })
 export class AppModule {}
