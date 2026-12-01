@@ -114,7 +114,7 @@ export class PurchasesService{
    if(duplicateInvoice.rowCount)throw new ConflictException('This supplier invoice has already been received');
    const receiptId=randomUUID(),receiptNumber=String(seq.rows[0].next_number),grandTotal=subtotal+taxTotal;
    try{await c.query(`INSERT INTO purchase_receipts(id,tenant_id,outlet_id,vendor_id,receipt_number,supplier_invoice_number,supplier_invoice_date,received_date,status,subtotal,tax_total,grand_total,notes,received_by,idempotency_key)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,'received',$9,$10,$11,$12,$13,$14)`,
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9,$10,$11,$12,$13,$14)`,
     [receiptId,p.tenantId,outletId,i.vendorId,receiptNumber,i.supplierInvoiceNumber,i.supplierInvoiceDate,i.receivedDate,money(subtotal),money(taxTotal),money(grandTotal),i.notes??null,p.sub,i.idempotencyKey]);}
    catch(error){if((error as {code?:string}).code==='23505')throw new ConflictException('Supplier invoice number or receipt key already exists');throw error;}
    for(let index=0;index<prepared.length;index++){
@@ -136,6 +136,7 @@ export class PurchasesService{
    if(grandTotal>0n){await c.query(`INSERT INTO vendor_ledger_entries(tenant_id,vendor_id,outlet_id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,idempotency_key,recorded_by)
     VALUES($1,$2,$3,'purchase','purchase_receipt',$4,0,$5,$6,$7,$8)`,
     [p.tenantId,i.vendorId,outletId,receiptId,money(grandTotal),'Supplier invoice '+i.supplierInvoiceNumber,'grn:'+receiptId,p.sub]);}
+   await c.query("UPDATE purchase_receipts SET status='received' WHERE tenant_id=$1 AND id=$2 AND status='draft'",[p.tenantId,receiptId]);
    await this.audit(c,p,'purchases.goods_received','purchase_receipt',receiptId,{outletId,vendorId:i.vendorId,receiptNumber,grandTotal:money(grandTotal),lineCount:prepared.length});
    return {receipt:{id:receiptId,receiptNumber,vendorId:i.vendorId,subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(grandTotal),status:'received'},replayed:false};
   });
