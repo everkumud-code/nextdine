@@ -47,6 +47,15 @@ Tenant selection may be requested by the client only among memberships already a
 - GET /orders?outletId=:id — list recent outlet orders and kitchen ticket state.
 - PATCH /orders/:orderId/status — enforce the order lifecycle (placed → preparing → ready → served → completed; cancellation is restricted to open states).
 - POST /orders/:orderId/payments — record cash/UPI/card/bank-transfer payment entries with required Idempotency-Key, outstanding-balance checks and replay protection. This records a merchant-entered payment; it does not verify or capture funds through a payment provider.
+- GET /cash-register/:outletId/current — retrieve the active cash drawer session and reconciliation totals.
+- GET /cash-register/:outletId/sessions?limit=20 — retrieve the latest 1–100 outlet register sessions, including historical closing counts and variance.
+- POST /cash-register/:outletId/open — open the outlet drawer with an opening float; only one open session per outlet is permitted.
+- POST /cash-register/:outletId/movements — record audited cash-in/cash-out movements; cash-out cannot exceed expected drawer cash.
+- POST /cash-register/:outletId/close — close the session using physically counted cash and persist expected cash and variance.
+- Cash payments made while a register is open link to that session; non-cash tenders are excluded from drawer cash. Cash-register tables are tenant RLS protected.
+- GET /inventory/:outletId/stock?search= — list outlet stock balances and the latest movement ledger for tracked products.
+- POST /inventory/:outletId/movements — record an idempotent opening, adjustment, wastage or return movement; quantity delta is derived server-side, unit precision is enforced, and negative stock is rejected.
+- Inventory stock balances and movement ledger are tenant RLS protected. Ledger rows are append-only; corrections require compensating movements. Only products marked inventory-tracked with a base unit can receive stock movements.
 - Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
 - GET /health — API liveness.
 
