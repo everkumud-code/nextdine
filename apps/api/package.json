@@ -14,7 +14,8 @@
     "test:catalog": "pnpm build && node --test dist/modules/catalog/catalog.service.spec.js",
     "test:orders-discounts": "pnpm build && node --test dist/modules/orders/discount-calculator.spec.js",
     "test:orders": "pnpm build && node --test dist/modules/orders/*.spec.js",
-    "test:auth-service": "pnpm build && node --test dist/modules/auth/auth.service.spec.js"
+    "test:auth-service": "pnpm build && node --test dist/modules/auth/auth.service.spec.js",
+    "test:billing-service": "pnpm build && node --test dist/modules/billing/billing.service.spec.js"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
