@@ -36,6 +36,15 @@ export class CashRegisterService {
     const expected=calculateExpectedCash({openingFloat:x.opening_float,cashSales:x.cash_sales,cashIn:x.cash_in,cashOut:x.cash_out});
     return {...x,expected_cash:expected};
   }
+  async history(p:AccessClaims,outletId:string,limit=20) {
+    return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+      await this.permission(c,p,'cash_register.view.outlet'); await this.outletAccess(c,p,outletId);
+      const r=await c.query('SELECT id FROM cash_register_sessions WHERE tenant_id=$1 AND outlet_id=$2 ORDER BY opened_at DESC LIMIT $3',[p.tenantId,outletId,limit]);
+      const sessions=[];
+      for(const row of r.rows) sessions.push(await this.snapshot(c,p.tenantId,row.id));
+      return {sessions};
+    });
+  }
   async current(p:AccessClaims,outletId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'cash_register.view.outlet'); await this.outletAccess(c,p,outletId);
