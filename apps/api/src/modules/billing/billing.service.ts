@@ -180,6 +180,8 @@ export class BillingService {
       );
       if(!found.rowCount) throw new NotFoundException('Invoice not found');
       if(found.rows[0].status!=='draft') throw new ConflictException('Only draft invoices can be issued');
+      const lineCount=await c.query('SELECT count(*)::int AS count FROM invoice_items WHERE tenant_id=$1 AND invoice_id=$2',[p.tenantId,invoiceId]);
+      if(Number(lineCount.rows[0]?.count??0)<1) throw new ConflictException('Cannot issue an invoice without at least one line item');
 
       const now=new Date();
       const dateParts=new Intl.DateTimeFormat('en-US',{timeZone:found.rows[0].timezone,year:'numeric',month:'2-digit'}).formatToParts(now);
