@@ -5,25 +5,12 @@ import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
 import { calculateStockMovement } from '../inventory/inventory.calculator';
+import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money } from './purchases.calculator';
 
 type VendorInput={name:string;legalName?:string|null;gstin?:string|null;phone?:string|null;email?:string|null;contactPerson?:string|null;paymentTermsDays:number;openingBalance:number;openingBalanceType:'payable'|'advance'};
 type ReceiptItem={productId:string;variantId?:string|null;quantity:number;unitCost:number;taxRate:number};
 type ReceiptInput={vendorId:string;supplierInvoiceNumber:string;supplierInvoiceDate:string;receivedDate:string;notes?:string;items:ReceiptItem[];idempotencyKey:string};
 type PaymentInput={vendorId:string;paymentDate:string;method:'cash'|'upi'|'card'|'bank_transfer'|'cheque'|'other';amount:number;reference?:string;notes?:string;idempotencyKey:string};
-
-function scaled(value:number|string,digits:number):bigint{
- const raw=String(value);const match=/^(\d+)(?:\.(\d+))?$/.exec(raw);
- if(!match)throw new BadRequestException('Invalid decimal value');
- const fraction=match[2]??'';if(fraction.length>digits)throw new BadRequestException(`Value supports at most ${digits} decimal places`);
- return BigInt(match[1]??'0')*10n**BigInt(digits)+BigInt(fraction.padEnd(digits,'0')||'0');
-}
-function money(paise:bigint):string{return (paise/100n).toString()+'.'+(paise%100n).toString().padStart(2,'0');}
-function lineAmounts(item:ReceiptItem){
- const quantity=scaled(item.quantity,4),cost=scaled(item.unitCost,4),rate=scaled(item.taxRate,3);
- const taxable=(quantity*cost+500000n)/1000000n;
- const tax=(taxable*rate+50000n)/100000n;
- return {taxable:money(taxable),tax:money(tax),total:money(taxable+tax),taxablePaise:taxable,taxPaise:tax};
-}
 
 @Injectable()
 export class PurchasesService{
@@ -120,7 +107,7 @@ export class PurchasesService{
      if(!variant.rowCount)throw new NotFoundException('Active product variant not found');
      if(variant.rows[0].pack_unit_id)precision=Number(variant.rows[0].precision_scale??precision);
     }
-    const amounts=lineAmounts(item);subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
+    const amounts=lineAmounts(item.quantity,item.unitCost,item.taxRate);subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
     prepared.push({item,productName:pr.name,sku:pr.sku,precision,amounts});
    }
    const duplicateInvoice=await c.query('SELECT id FROM purchase_receipts WHERE tenant_id=$1 AND vendor_id=$2 AND supplier_invoice_number=$3',[p.tenantId,i.vendorId,i.supplierInvoiceNumber]);
