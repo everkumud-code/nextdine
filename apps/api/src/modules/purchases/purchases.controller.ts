@@ -33,6 +33,7 @@ const paymentSchema=z.object({
 export class VendorsController{
  constructor(private readonly purchases:PurchasesService){}
  @Get() list(@Req() req:Request&{user?:AccessClaims}){return this.purchases.listVendors(principal(req));}
+ @Get(':vendorId/ledger') ledger(@Req() req:Request&{user?:AccessClaims},@Param('vendorId') vendorId:string){const id=uuid.safeParse(vendorId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'vendorId'});return this.purchases.vendorLedger(principal(req),id.data);}
  @Post() create(@Req() req:Request&{user?:AccessClaims},@Body() body:unknown){
   const parsed=vendorSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
   return this.purchases.createVendor(principal(req),parsed.data);
