@@ -1,0 +1,62 @@
+import { BadRequestException, Body, Controller, Get, Headers, Param, Post, Req, UseGuards } from '@nestjs/common';
+import type { Request } from 'express';
+import { z } from 'zod';
+import { AccessTokenGuard } from '../auth/access-token.guard';
+import type { AccessClaims } from '../auth/auth.types';
+import { PurchasesService } from './purchases.service';
+
+const uuid=z.string().uuid();
+const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadRequestException('Authenticated principal missing');return req.user;};
+const vendorSchema=z.object({
+ name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(180).nullable().optional(),
+ gstin:z.string().trim().toUpperCase().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/).nullable().optional(),
+ phone:z.string().trim().max(32).nullable().optional(),email:z.string().trim().email().max(254).nullable().optional(),
+ contactPerson:z.string().trim().max(120).nullable().optional(),paymentTermsDays:z.number().int().min(0).max(365).default(0),
+ openingBalance:z.number().finite().min(0).max(100000000).multipleOf(0.01).default(0),
+ openingBalanceType:z.enum(['payable','advance']).default('payable')
+}).strict();
+const receiptSchema=z.object({
+ vendorId:uuid,supplierInvoiceNumber:z.string().trim().min(1).max(80),
+ supplierInvoiceDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),receivedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ notes:z.string().trim().max(1000).optional(),
+ items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
+}).strict();
+const paymentSchema=z.object({
+ vendorId:uuid,paymentDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ method:z.enum(['cash','upi','card','bank_transfer','cheque','other']),
+ amount:z.number().finite().positive().max(100000000).multipleOf(0.01),
+ reference:z.string().trim().max(180).optional(),notes:z.string().trim().max(1000).optional()
+}).strict();
+
+@Controller('vendors')
+@UseGuards(AccessTokenGuard)
+export class VendorsController{
+ constructor(private readonly purchases:PurchasesService){}
+ @Get() list(@Req() req:Request&{user?:AccessClaims}){return this.purchases.listVendors(principal(req));}
+ @Post() create(@Req() req:Request&{user?:AccessClaims},@Body() body:unknown){
+  const parsed=vendorSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  return this.purchases.createVendor(principal(req),parsed.data);
+ }
+}
+
+@Controller('purchases')
+@UseGuards(AccessTokenGuard)
+export class PurchasesController{
+ constructor(private readonly purchases:PurchasesService){}
+ @Get(':outletId/receipts') list(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  return this.purchases.listReceipts(principal(req),id.data);
+ }
+ @Post(':outletId/receipts') receive(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
+  const parsed=receiptSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  return this.purchases.receive(principal(req),id.data,{...parsed.data,receivedDate:parsed.data.receivedDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+ }
+ @Post(':outletId/payments') payment(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
+  const parsed=paymentSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  return this.purchases.recordPayment(principal(req),id.data,{...parsed.data,paymentDate:parsed.data.paymentDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+ }
+}
