@@ -158,7 +158,7 @@ export class OrdersService {
   async detail(p:AccessClaims,orderId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.view.assigned_outlets');
-      const order=await c.query('SELECT id,outlet_id,order_number,order_type,status,table_label,customer_name,customer_phone,subtotal,tax_total,discount_total,grand_total,currency,notes,created_at FROM orders WHERE tenant_id=$1 AND id=$2',[p.tenantId,orderId]);
+      const order=await c.query(`SELECT o.id,o.outlet_id,ol.name AS outlet_name,org.display_name AS merchant_name,org.gstin AS merchant_gstin,COALESCE(ol.gst_state_code,org.gst_state_code) AS merchant_state_code,o.order_number,o.order_type,o.status,o.table_label,o.customer_name,o.customer_phone,o.subtotal,o.tax_total,o.discount_total,o.grand_total,o.currency,o.notes,o.created_at FROM orders o JOIN outlets ol ON ol.tenant_id=o.tenant_id AND ol.id=o.outlet_id JOIN organizations org ON org.tenant_id=ol.tenant_id AND org.id=ol.organization_id WHERE o.tenant_id=$1 AND o.id=$2`,[p.tenantId,orderId]);
       if(!order.rowCount) throw new NotFoundException('Order not found');
       await this.assertOutletAccess(c,p,order.rows[0].outlet_id);
       const [items,payments,taxLines]=await Promise.all([
