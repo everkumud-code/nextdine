@@ -4,6 +4,7 @@ import { Pool, PoolClient } from 'pg';
 import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
+import { assertCashAvailable, calculateExpectedCash } from './cash-register.calculator';
 
 @Injectable()
 export class CashRegisterService {
@@ -32,8 +33,8 @@ export class CashRegisterService {
       GROUP BY s.id,pay.cash_sales,m.cash_in,m.cash_out`,[tenantId,sessionId]);
     if(!result.rowCount) throw new NotFoundException('Cash register session not found');
     const x=result.rows[0];
-    const expected=Number(x.opening_float)+Number(x.cash_sales)+Number(x.cash_in)-Number(x.cash_out);
-    return {...x,expected_cash:expected.toFixed(2)};
+    const expected=calculateExpectedCash({openingFloat:x.opening_float,cashSales:x.cash_sales,cashIn:x.cash_in,cashOut:x.cash_out});
+    return {...x,expected_cash:expected};
   }
   async current(p:AccessClaims,outletId:string) {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
@@ -60,6 +61,11 @@ export class CashRegisterService {
       await this.permission(c,p,'cash_register.manage.outlet'); await this.outletAccess(c,p,input.outletId);
       const s=await c.query("SELECT id FROM cash_register_sessions WHERE tenant_id=$1 AND outlet_id=$2 AND status='open' FOR UPDATE",[p.tenantId,input.outletId]);
       if(!s.rowCount) throw new ConflictException('Open a cash register session before recording cash movements');
+      if(input.type==='cash_out') {
+        const current=await this.snapshot(c,p.tenantId,s.rows[0].id);
+        try { assertCashAvailable(current.expected_cash,input.amount.toFixed(2)); }
+        catch(error) { if(error instanceof RangeError) throw new BadRequestException(error.message); throw error; }
+      }
       await c.query('INSERT INTO cash_register_movements(tenant_id,session_id,movement_type,amount,reason,reference,recorded_by) VALUES($1,$2,$3,$4,$5,$6,$7)',[p.tenantId,s.rows[0].id,input.type,input.amount.toFixed(2),input.reason,input.reference??null,p.sub]);
       await c.query("INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,'cash_register.movement_recorded','cash_register_session',$3,$4::jsonb)",[p.tenantId,p.sub,s.rows[0].id,JSON.stringify({type:input.type,amount:input.amount,reason:input.reason})]);
       return {session:await this.snapshot(c,p.tenantId,s.rows[0].id)};
