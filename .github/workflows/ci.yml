@@ -44,6 +44,8 @@ jobs:
         run: pnpm --filter @nextdine/api build
       - name: Test GST calculator
         run: pnpm --filter @nextdine/api test:tax
+      - name: Test invoice lifecycle guards
+        run: pnpm --filter @nextdine/api test:billing-service
       - name: Test access-token authorization guard
         run: pnpm --filter @nextdine/api test:auth
       - name: Test authentication session lifecycle
