@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
@@ -64,10 +64,10 @@ Last updated: 2026-12-01
 - Realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
-- Discount authorisation/manager overrides, invoice generation/issue linkage and receipt printing in POS. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
-- POS web checkout is now connected to authenticated outlet, product, outlet-assigned price-list, order, payment-tender and recent-order APIs. Price-list selection is constrained to the selected outlet. The server resolves final prices, active catalogue discounts and GST. Inventory availability, table management, receipt printing and provider-side payment capture remain incomplete.
+- Discount authorisation/manager overrides and POS-to-statutory-invoice generation/issue linkage remain incomplete. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
+- POS web checkout is connected to authenticated outlet, product, outlet-assigned price-list, order, payment-tender and recent-order APIs. Price-list selection is constrained to the selected outlet. The server resolves final prices, active catalogue discounts and GST. A printable order/payment receipt is available from recent orders; it explicitly states it is not a statutory GST tax invoice. Inventory availability, table management and provider-side payment capture remain incomplete.
 - POS requires the operator to explicitly select place-of-supply state; the server applies configured tax profiles. This does not replace accountant review of legal place-of-supply treatment.
-- Invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow.
+- Statutory invoice PDF/print layout, payment capture/allocation, refunds, credit notes and void workflow. The current printable POS receipt is an order/payment receipt only.
 - Discounts in invoice draft/issue workflow; current invoice draft uses active catalogue price and GST profile only.
 - Customer master/CRM, verified GSTIN validation and address-based legal place-of-supply determination. The draft requires the merchant/accountant to explicitly supply the place-of-supply state and basis.
 - GST registration validation, e-invoice/IRN, e-way bill, GSTR reporting and accountant-reviewed statutory compliance.
