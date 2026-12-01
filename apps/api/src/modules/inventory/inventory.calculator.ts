@@ -1,5 +1,5 @@
-export type InventoryMovementType='opening'|'adjustment_in'|'adjustment_out'|'wastage'|'return_in'|'return_out'|'sale';
-const INBOUND=new Set<InventoryMovementType>(['opening','adjustment_in','return_in']);
+export type InventoryMovementType='opening'|'adjustment_in'|'adjustment_out'|'wastage'|'return_in'|'return_out'|'sale'|'purchase_in';
+const INBOUND=new Set<InventoryMovementType>(['opening','adjustment_in','return_in','purchase_in']);
 
 function toUnits(value:number|string,precision:number):bigint {
   const raw=typeof value==='number'?value.toString():value.trim();
