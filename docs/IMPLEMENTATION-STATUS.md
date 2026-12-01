@@ -33,7 +33,7 @@ Last updated: 2026-12-01
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
 - Kitchen Display web workspace connected to the authenticated outlet-scoped kitchen queue API; loads real KOT item snapshots, advances validated ticket states and refreshes the queue every 8 seconds. Push/WebSocket updates and printer routing remain separate items.
-- Cash Register API and web workspace: outlet-scoped open/current/close session endpoints, cash-in/cash-out movement ledger, expected-vs-counted cash variance reconciliation, movement history, audit events, tenant RLS and owner permissions. POS cash tenders are automatically linked to the active register session; non-cash tenders are excluded from drawer cash. CI verifies cash-register RLS and the payment-session foreign-key column.
+- Cash Register API and web workspace: outlet-scoped open/current/close and recent-session history endpoints, cash-in/cash-out movement ledger, expected-vs-counted cash variance reconciliation, movement history, audit events, tenant RLS and owner permissions. POS cash tenders are automatically linked to the active register session; non-cash tenders are excluded from drawer cash. Cash-out is rejected if it exceeds expected drawer cash. Integer-paise calculations and focused reconciliation tests are added; CI migration/RLS checks have passed, while the new calculator test is not yet wired into the CI workflow.
 - Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
 - Outlet-level authorization is enforced across POS order creation/list/detail/status, payment recording and KDS queue/ticket status APIs; access requires an explicit tenant-wide outlet permission or a membership-to-outlet assignment, with focused authorization tests.
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
@@ -62,7 +62,7 @@ Last updated: 2026-12-01
 - POST /api/v1/catalog/products/:productId/barcodes/:barcodeId/deactivate — soft-deactivate a barcode.
 
 ## Not yet implemented — do not assume availability
-- Cash register historical session browsing, shift handover, cashier-specific cash custody and cash drawer/printer hardware integration; realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
+- Shift handover, cashier-specific cash custody and cash drawer/printer hardware integration; realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Discount authorisation/manager overrides and POS-to-statutory-invoice generation/issue linkage remain incomplete. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
