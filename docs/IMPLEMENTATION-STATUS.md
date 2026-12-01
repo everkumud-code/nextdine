@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 2026-12-02
+Last updated: 2026-12-01
 
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
@@ -33,6 +33,7 @@ Last updated: 2026-12-02
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
 - Kitchen Display web workspace connected to the authenticated outlet-scoped kitchen queue API; loads real KOT item snapshots, advances validated ticket states and refreshes the queue every 8 seconds. Push/WebSocket updates and printer routing remain separate items.
+- Cash Register API: outlet-scoped open/current/close session endpoints, cash-in/cash-out movement ledger, expected-vs-counted cash variance reconciliation, audit events, tenant RLS and owner permissions. Cash tenders are included in expected cash only when explicitly linked to a register session; automatic payment-to-session linkage is the next integration step.
 - Payment recording endpoint with required idempotency key, duplicate replay handling and outstanding balance validation; records merchant-entered tenders only (no gateway capture/verification).
 - Outlet-level authorization is enforced across POS order creation/list/detail/status, payment recording and KDS queue/ticket status APIs; access requires an explicit tenant-wide outlet permission or a membership-to-outlet assignment, with focused authorization tests.
 - Cross-tenant integration check proves a tenant can read only its own products and cannot insert another tenant's product.
@@ -61,7 +62,7 @@ Last updated: 2026-12-02
 - POST /api/v1/catalog/products/:productId/barcodes/:barcodeId/deactivate — soft-deactivate a barcode.
 
 ## Not yet implemented — do not assume availability
-- Realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
+- POS cash tender-to-open-register linkage (cash payments are currently not automatically assigned to the open session); realtime push/WebSocket delivery for POS/KDS; current KDS uses authenticated API polling every 8 seconds.
 - KDS realtime updates, station routing, printer integration and hardware testing. The current KDS web screen uses sample tickets and local state only.
 - Payment gateway integration and provider-side UPI/card verification/capture, refunds and settlement reconciliation.
 - Discount authorisation/manager overrides and POS-to-statutory-invoice generation/issue linkage remain incomplete. POS tax calculation uses supplied place-of-supply basis and configured tax profiles; legal tax treatment still requires accountant review.
