@@ -9,8 +9,9 @@ import { BillingModule } from './billing/billing.module';
 import { OrdersModule } from './orders/orders.module';
 import { CashRegisterModule } from './cash-register/cash-register.module';
 import { InventoryModule } from './inventory/inventory.module';
+import { PurchasesModule } from './purchases/purchases.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule, CashRegisterModule, InventoryModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule, CashRegisterModule, InventoryModule, PurchasesModule],
 })
 export class AppModule {}
