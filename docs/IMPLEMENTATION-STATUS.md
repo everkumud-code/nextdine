@@ -15,7 +15,7 @@ Last updated: 2026-11-30
 - Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
-- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment. Variant, barcode, price and discount creation now require an active parent product, preventing new child records from being attached to archived products; barcode registration also rejects inactive variants.
+- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment. Variant, barcode, price and discount creation now require an active parent product, preventing new child records from being attached to archived products; barcode registration also rejects inactive variants. Price and discount writes also require an active price list.
 - Product price and discount validity-window overlap prevention, serialized by tenant/price-list/product/variant transaction advisory locks; conflicting active periods are rejected.
 - Discount update lifecycle with tenant/price-list scoping, active-row validation, audit logging and overlap checks.
 - Barcode lifecycle migration adds soft deactivation while preserving historical barcode rows; active primary barcode uniqueness remains database-enforced.
