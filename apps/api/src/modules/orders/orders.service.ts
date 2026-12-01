@@ -173,29 +173,7 @@ export class OrdersService {
       await c.query('UPDATE kitchen_ticket_items SET status=$3 WHERE tenant_id=$1 AND ticket_id=$2',[p.tenantId,ticketId,status]);
       const orderStatus=status==='preparing'?'preparing':status==='ready'?'ready':status==='served'?'served':status==='cancelled'?'cancelled':null;
       if(orderStatus) await c.query('UPDATE orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2',[p.tenantId,found.rows[0].order_id,orderStatus]);
-      let stockReversals=0;
-      if(status==='cancelled'){
-        const sales=await c.query(`SELECT id,product_id,variant_id,quantity_delta FROM inventory_movements
-          WHERE tenant_id=$1 AND outlet_id=$2 AND movement_type='sale' AND idempotency_key LIKE $3
-          ORDER BY created_at FOR UPDATE`,[p.tenantId,found.rows[0].outlet_id,`pos:${found.rows[0].order_id}:%`]);
-        for(const sale of sales.rows){
-          const quantity=String(sale.quantity_delta).replace(/^-/,'');
-          await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand)
-            VALUES($1,$2,$3,$4,0) ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,
-            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id]);
-          const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances
-            WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,
-            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id]);
-          const reversal=calculateStockMovement(balance.rows[0].quantity_on_hand,quantity,'return_in',4);
-          await c.query(`INSERT INTO inventory_movements(tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,reason,reference,idempotency_key,recorded_by)
-            VALUES($1,$2,$3,$4,'return_in',$5,$6,'POS order cancelled',$7,$8,$9)`,
-            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id,reversal.quantityDelta,reversal.quantityAfter,ticketId,`cancel:${ticketId}:${sale.id}`,p.sub]);
-          await c.query(`UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now()
-            WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid`,
-            [p.tenantId,found.rows[0].outlet_id,sale.product_id,sale.variant_id,reversal.quantityAfter]);
-          stockReversals++;
-        }
-      }
+      const stockReversals=status==='cancelled'?await this.restoreTrackedStockForCancelledOrder(c,p,found.rows[0].order_id,found.rows[0].outlet_id,ticketId):0;
       await this.audit(c,p,'kitchen.ticket.status_changed',ticketId,{from:current,to:status,orderId:found.rows[0].order_id,stockReversals});
       return {ticket:updated.rows[0]};
     });
@@ -225,6 +203,28 @@ export class OrdersService {
       return {orders:rows.rows};
     });
   }
+  private async restoreTrackedStockForCancelledOrder(c:PoolClient,p:AccessClaims,orderId:string,outletId:string,reference:string){
+    const sales=await c.query(`SELECT id,product_id,variant_id,quantity_delta FROM inventory_movements
+      WHERE tenant_id=$1 AND outlet_id=$2 AND movement_type='sale' AND idempotency_key LIKE $3
+      ORDER BY created_at FOR UPDATE`,[p.tenantId,outletId,`pos:${orderId}:%`]);
+    for(const sale of sales.rows){
+      const quantity=String(sale.quantity_delta).replace(/^-/,'');
+      await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand)
+        VALUES($1,$2,$3,$4,0) ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,
+        [p.tenantId,outletId,sale.product_id,sale.variant_id]);
+      const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances
+        WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,
+        [p.tenantId,outletId,sale.product_id,sale.variant_id]);
+      const reversal=calculateStockMovement(balance.rows[0].quantity_on_hand,quantity,'return_in',4);
+      await c.query(`INSERT INTO inventory_movements(tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,reason,reference,idempotency_key,recorded_by)
+        VALUES($1,$2,$3,$4,'return_in',$5,$6,'POS order cancelled',$7,$8,$9)`,
+        [p.tenantId,outletId,sale.product_id,sale.variant_id,reversal.quantityDelta,reversal.quantityAfter,reference,`cancel:${orderId}:${sale.id}`,p.sub]);
+      await c.query(`UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now()
+        WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid`,
+        [p.tenantId,outletId,sale.product_id,sale.variant_id,reversal.quantityAfter]);
+    }
+    return sales.rowCount??0;
+  }
   async updateStatus(p:AccessClaims,orderId:string,status:'preparing'|'ready'|'served'|'completed'|'cancelled') {
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'orders.update.assigned_outlets');
@@ -237,7 +237,8 @@ export class OrdersService {
       const updated=await c.query('UPDATE orders SET status=$3,updated_at=now() WHERE tenant_id=$1 AND id=$2 RETURNING id,status,updated_at',[p.tenantId,orderId,status]);
       const kitchenStatus=status==='preparing'?'preparing':status==='ready'?'ready':status==='served'?'served':status==='cancelled'?'cancelled':null;
       if(kitchenStatus) await c.query('UPDATE kitchen_tickets SET status=$3,updated_at=now() WHERE tenant_id=$1 AND order_id=$2',[p.tenantId,orderId,kitchenStatus]);
-      await this.audit(c,p,'pos.order.status_changed',orderId,{from:current,to:status});
+      const stockReversals=status==='cancelled'?await this.restoreTrackedStockForCancelledOrder(c,p,orderId,found.rows[0].outlet_id,orderId):0;
+      await this.audit(c,p,'pos.order.status_changed',orderId,{from:current,to:status,stockReversals});
       return {order:updated.rows[0]};
     });
   }
