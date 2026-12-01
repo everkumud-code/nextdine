@@ -123,10 +123,13 @@ export class PurchasesService{
     const amounts=lineAmounts(item);subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
     prepared.push({item,productName:pr.name,sku:pr.sku,precision,amounts});
    }
+   const duplicateInvoice=await c.query('SELECT id FROM purchase_receipts WHERE tenant_id=$1 AND vendor_id=$2 AND supplier_invoice_number=$3',[p.tenantId,i.vendorId,i.supplierInvoiceNumber]);
+   if(duplicateInvoice.rowCount)throw new ConflictException('This supplier invoice has already been received');
    const receiptId=randomUUID(),receiptNumber=String(seq.rows[0].next_number),grandTotal=subtotal+taxTotal;
-   await c.query(`INSERT INTO purchase_receipts(id,tenant_id,outlet_id,vendor_id,receipt_number,supplier_invoice_number,supplier_invoice_date,received_date,status,subtotal,tax_total,grand_total,notes,received_by,idempotency_key)
+   try{await c.query(`INSERT INTO purchase_receipts(id,tenant_id,outlet_id,vendor_id,receipt_number,supplier_invoice_number,supplier_invoice_date,received_date,status,subtotal,tax_total,grand_total,notes,received_by,idempotency_key)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'received',$9,$10,$11,$12,$13,$14)`,
-    [receiptId,p.tenantId,outletId,i.vendorId,receiptNumber,i.supplierInvoiceNumber,i.supplierInvoiceDate,i.receivedDate,money(subtotal),money(taxTotal),money(grandTotal),i.notes??null,p.sub,i.idempotencyKey]);
+    [receiptId,p.tenantId,outletId,i.vendorId,receiptNumber,i.supplierInvoiceNumber,i.supplierInvoiceDate,i.receivedDate,money(subtotal),money(taxTotal),money(grandTotal),i.notes??null,p.sub,i.idempotencyKey]);}
+   catch(error){if((error as {code?:string}).code==='23505')throw new ConflictException('Supplier invoice number or receipt key already exists');throw error;}
    for(let index=0;index<prepared.length;index++){
     const row=prepared[index];if(!row)throw new BadRequestException('Invalid purchase receipt line');const item=row.item;
     await c.query(`INSERT INTO purchase_receipt_items(tenant_id,receipt_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
@@ -143,9 +146,9 @@ export class PurchasesService{
      [p.tenantId,outletId,item.productId,item.variantId??null,calculated.quantityDelta,calculated.quantityAfter,item.unitCost,receiptNumber,'grn:'+receiptId+':'+index,p.sub]);
     await c.query('UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now() WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid',[p.tenantId,outletId,item.productId,item.variantId??null,calculated.quantityAfter]);
    }
-   await c.query(`INSERT INTO vendor_ledger_entries(tenant_id,vendor_id,outlet_id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,idempotency_key,recorded_by)
+   if(grandTotal>0n){await c.query(`INSERT INTO vendor_ledger_entries(tenant_id,vendor_id,outlet_id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,idempotency_key,recorded_by)
     VALUES($1,$2,$3,'purchase','purchase_receipt',$4,0,$5,$6,$7,$8)`,
-    [p.tenantId,i.vendorId,outletId,receiptId,money(grandTotal),'Supplier invoice '+i.supplierInvoiceNumber,'grn:'+receiptId,p.sub]);
+    [p.tenantId,i.vendorId,outletId,receiptId,money(grandTotal),'Supplier invoice '+i.supplierInvoiceNumber,'grn:'+receiptId,p.sub]);}
    await this.audit(c,p,'purchases.goods_received','purchase_receipt',receiptId,{outletId,vendorId:i.vendorId,receiptNumber,grandTotal:money(grandTotal),lineCount:prepared.length});
    return {receipt:{id:receiptId,receiptNumber,vendorId:i.vendorId,subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(grandTotal),status:'received'},replayed:false};
   });
