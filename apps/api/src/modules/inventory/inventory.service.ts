@@ -26,7 +26,7 @@ export class InventoryService {
         u.code AS unit_code,b.quantity_on_hand,b.updated_at
         FROM inventory_stock_balances b JOIN products p ON p.tenant_id=b.tenant_id AND p.id=b.product_id
         LEFT JOIN product_variants v ON v.tenant_id=b.tenant_id AND v.id=b.variant_id
-        LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=p.base_unit_id
+        LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=COALESCE(v.pack_unit_id,p.base_unit_id)
         WHERE b.tenant_id=$1 AND b.outlet_id=$2 AND ($3::text IS NULL OR p.name ILIKE $3 OR COALESCE(p.sku,'') ILIKE $3)
         ORDER BY p.name,v.name NULLS FIRST LIMIT 250`,[p.tenantId,outletId,search?'%'+search+'%':null]);
       const movements=await c.query(`SELECT m.id,m.product_id,m.variant_id,p.name AS product_name,v.name AS variant_name,
@@ -56,9 +56,13 @@ export class InventoryService {
       if(!product.rowCount||!product.rows[0].is_active)throw new NotFoundException('Active product not found');
       if(!product.rows[0].is_inventory_tracked)throw new BadRequestException('Enable inventory tracking on this product before recording stock');
       if(!product.rows[0].base_unit_id)throw new BadRequestException('Assign a base unit to this product before recording stock');
+      let unitPrecision=Number(product.rows[0].precision_scale??4);
       if(input.variantId){
-        const variant=await c.query('SELECT id FROM product_variants WHERE tenant_id=$1 AND product_id=$2 AND id=$3 AND is_active=true',[p.tenantId,input.productId,input.variantId]);
+        const variant=await c.query(`SELECT v.id,v.pack_unit_id,u.precision_scale FROM product_variants v
+          LEFT JOIN units u ON u.tenant_id=v.tenant_id AND u.id=v.pack_unit_id
+          WHERE v.tenant_id=$1 AND v.product_id=$2 AND v.id=$3 AND v.is_active=true`,[p.tenantId,input.productId,input.variantId]);
         if(!variant.rowCount)throw new NotFoundException('Active product variant not found');
+        if(variant.rows[0].pack_unit_id)unitPrecision=Number(variant.rows[0].precision_scale??unitPrecision);
       }
       await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand)
         VALUES($1,$2,$3,$4,0) ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,[p.tenantId,input.outletId,input.productId,input.variantId??null]);
@@ -69,7 +73,7 @@ export class InventoryService {
         if(prior.rowCount)throw new ConflictException('Opening stock can only be recorded before other stock movements');
       }
       let calculated:{quantityDelta:string;quantityAfter:string};
-      try{calculated=calculateStockMovement(balance.rows[0].quantity_on_hand,input.quantity,input.type,Math.min(Number(product.rows[0].precision_scale??4),4));}
+      try{calculated=calculateStockMovement(balance.rows[0].quantity_on_hand,input.quantity,input.type,Math.min(unitPrecision,4));}
       catch(error){if(error instanceof RangeError)throw new BadRequestException(error.message);throw error;}
       const id=randomUUID();
       const movement=await c.query(`INSERT INTO inventory_movements(id,tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,unit_cost,reason,reference,idempotency_key,recorded_by)
