@@ -24,7 +24,7 @@ Last updated: 2026-11-30
 - Pure GST calculator foundation for intra-state CGST/SGST, inter-state IGST, cess, tax-inclusive/exclusive prices and integer-paise outputs.
 - Six focused GST calculator tests covering intra/inter-state split, inclusive pricing, cess, exempt supplies and invalid jurisdiction codes.
 - Invoice draft creation from server-resolved active outlet price lists and product prices; no client-supplied unit prices accepted.
-- Invoice item and tax-line snapshots, including product names, HSN/SAC, tax rates, tax split and monetary amounts.
+- Invoice item and tax-line snapshots, including product names, HSN/SAC, tax rates, tax split and monetary amounts; invoice draft lookup rejects inactive variants even when historical variant pricing exists.
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued; empty draft invoices are rejected before a number is consumed.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
