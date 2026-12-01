@@ -22,7 +22,7 @@ test('purchase calculator supports fractional quantity and unit cost',()=>{
 test('decimal precision and invalid quantities are rejected',()=>{
  assert.throws(()=>decimalToScaled(1.23456,4),/decimal places/);
  assert.throws(()=>calculatePurchaseLineAmounts(0,10,5),/Invalid purchase/);
- assert.throws(()=>calculatePurchaseLineAmounts(1,10,100.001),/decimal places/);
+ assert.throws(()=>calculatePurchaseLineAmounts(1,10,100.001),/Invalid purchase/);
 });
 test('paise formatting retains two decimal places',()=>{
  assert.equal(formatPaise(12345n),'123.45');
