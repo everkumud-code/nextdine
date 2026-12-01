@@ -1,6 +1,6 @@
 # Implementation Status
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Implemented in repository
 - Next.js 15 web workspace foundation with responsive NextDine POS interface, forest/sage/white visual system, menu catalogue, category/search filtering, interactive cart quantity controls, order type selection, discount preview and payment-method selection.
@@ -22,13 +22,13 @@ Last updated: 2026-11-30
 - Tenant GST profile management with configurable GST/cess rates and product/variant assignment.
 - GST jurisdiction foundation: organization and outlet two-digit GST state codes, with outlet-level override.
 - Pure GST calculator foundation for intra-state CGST/SGST, inter-state IGST, cess, tax-inclusive/exclusive prices and integer-paise outputs.
-- Six focused GST calculator tests covering intra/inter-state split, inclusive pricing, cess, exempt supplies and invalid jurisdiction codes.
+- Nine focused GST calculator tests covering intra/inter-state split, inclusive pricing, cess, exempt supplies, invalid jurisdiction/rates, fractional quantities and paise rounding.
 - Invoice draft creation from server-resolved active outlet price lists and product prices; no client-supplied unit prices accepted.
 - Invoice item and tax-line snapshots, including product names, HSN/SAC, tax rates, tax split and monetary amounts; invoice draft lookup rejects inactive variants even when historical variant pricing exists.
 - Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued; empty draft invoices are rejected before a number is consumed.
-- Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
+- Database triggers prevent updates/deletes to issued invoice headers; snapshot triggers also block insert/update/delete and moving item/tax rows after issue, locking the parent invoice to serialize snapshot writes against issue.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage. CI runs focused authentication-service and invoice-lifecycle guard tests.
+- Fifteen PostgreSQL migrations; clean-database migration, forced-RLS checks and issued invoice snapshot-trigger checks run in CI, including refresh-token session storage. CI runs focused authentication-service and invoice-lifecycle guard tests.
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; applies the single active product/variant discount for the selected price list before GST, computes tax using the shared integer-paise calculator, and persists list-price, discount, net-price and tax snapshots on each order line.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
