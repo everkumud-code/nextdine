@@ -13,7 +13,7 @@ function toPaise(value: number | string): bigint {
   const raw = typeof value === 'number' ? value.toFixed(2) : value.trim();
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
   if (!match) throw new RangeError('Cash amounts must be non-negative values with at most two decimal places');
-  return BigInt(match[1]) * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
+  return BigInt(match[1] ?? '0') * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
 }
 
 function fromPaise(value: bigint): string {
