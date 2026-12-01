@@ -7,7 +7,7 @@ test('opening and inbound adjustments increase on-hand stock',()=>{
   assert.deepEqual(calculateStockMovement('12.5000',2.25,'adjustment_in',3),{quantityDelta:'2.2500',quantityAfter:'14.7500'});
 });
 
-test('outbound adjustments and wastage reduce stock exactly',()=>{
+test('POS sale movement depletes tracked stock',()=>{\n  assert.deepEqual(calculateStockMovement('8.0000',2,'sale',3),{quantityDelta:'-2.0000',quantityAfter:'6.0000'});\n});\n\ntest('outbound adjustments and wastage reduce stock exactly',()=>{
   assert.deepEqual(calculateStockMovement('10.0000',1.25,'wastage',3),{quantityDelta:'-1.2500',quantityAfter:'8.7500'});
 });
 
