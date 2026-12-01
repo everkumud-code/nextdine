@@ -6,6 +6,7 @@ import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
 import { calculateGst } from '../billing/tax-calculator';
 import { calculateDiscount } from './discount-calculator';
+import { calculateStockMovement } from '../inventory/inventory.calculator';
 
 type CreateOrderInput = {
   outletId:string; priceListId:string; orderType:'dine_in'|'takeaway'|'delivery';
@@ -58,11 +59,11 @@ export class OrdersService {
       const orderId=randomUUID();
       let subtotalPaise=0; let taxablePaise=0; let taxPaise=0; let grandPaise=0; let discountTotalPaise=0;
       const taxGroups=new Map<string,{component:string;rate:number;taxable:number;tax:number}>();
-      const prepared:Array<{id:string;productId:string;variantId:string|null;name:string;sku:string|null;hsn:string|null;quantity:number;listPricePaise:number;pricePaise:number;linePaise:number;discountPaise:number;discountType:string|null;discountValue:number|null;taxablePaise:number;taxType:'gst'|'exempt'|'non_gst';gstRate:number;cessRate:number;cgstPaise:number;sgstPaise:number;igstPaise:number;cessPaise:number;totalTaxPaise:number;notes?:string}>=[];
+      const prepared:Array<{id:string;productId:string;variantId:string|null;name:string;sku:string|null;hsn:string|null;quantity:number;listPricePaise:number;pricePaise:number;linePaise:number;discountPaise:number;discountType:string|null;discountValue:number|null;taxablePaise:number;taxType:'gst'|'exempt'|'non_gst';gstRate:number;cessRate:number;cgstPaise:number;sgstPaise:number;igstPaise:number;cessPaise:number;totalTaxPaise:number;inventoryTracked:boolean;notes?:string}>=[];
       for(let i=0;i<input.lines.length;i++){
         const line=input.lines[i]; if(!line) throw new BadRequestException('Order line is missing');
         const result=await c.query(
-          `SELECT p.id,p.name,p.sku,COALESCE(v.name,p.name) AS item_name,pp.amount::numeric AS unit_price,
+          `SELECT p.id,p.name,p.sku,p.is_inventory_tracked,COALESCE(v.name,p.name) AS item_name,pp.amount::numeric AS unit_price,
                     d.discount_type,d.discount_value::numeric AS discount_value,
                     COALESCE(p.hsn_code,tp.hsn_sac_code) AS hsn_sac_code,
                     COALESCE(v.tax_profile_id,p.tax_profile_id) AS effective_tax_profile_id,
@@ -96,13 +97,34 @@ export class OrdersService {
         subtotalPaise+=linePaise; taxablePaise+=calc.taxableValuePaise; taxPaise+=calc.totalTaxPaise; grandPaise+=calc.totalPaise;
         const components=[['cgst',calc.rates.gst/2,calc.cgstPaise],['sgst',calc.rates.gst/2,calc.sgstPaise],['igst',calc.rates.gst,calc.igstPaise],['cess',calc.rates.cess,calc.cessPaise]] as const;
         for(const [component,rate,amount] of components){if(amount<=0)continue;const key=component+':'+rate;const group=taxGroups.get(key)??{component,rate,taxable:0,tax:0};group.taxable+=calc.taxableValuePaise;group.tax+=amount;taxGroups.set(key,group);}
-        prepared.push({id:randomUUID(),productId:row.id,variantId:line.variantId??null,name:row.item_name,sku:row.sku,hsn:row.hsn_sac_code,quantity:line.quantity,listPricePaise,pricePaise,linePaise,discountPaise,discountType:row.discount_type??null,discountValue, taxablePaise:calc.taxableValuePaise,taxType,gstRate:calc.rates.gst,cessRate:calc.rates.cess,cgstPaise:calc.cgstPaise,sgstPaise:calc.sgstPaise,igstPaise:calc.igstPaise,cessPaise:calc.cessPaise,totalTaxPaise:calc.totalTaxPaise,notes:line.notes});
+        prepared.push({id:randomUUID(),productId:row.id,variantId:line.variantId??null,name:row.item_name,sku:row.sku,hsn:row.hsn_sac_code,quantity:line.quantity,listPricePaise,pricePaise,linePaise,discountPaise,discountType:row.discount_type??null,discountValue, taxablePaise:calc.taxableValuePaise,taxType,gstRate:calc.rates.gst,cessRate:calc.rates.cess,cgstPaise:calc.cgstPaise,sgstPaise:calc.sgstPaise,igstPaise:calc.igstPaise,cessPaise:calc.cessPaise,totalTaxPaise:calc.totalTaxPaise,inventoryTracked:Boolean(row.is_inventory_tracked),notes:line.notes});
       }
       const subtotal=money(subtotalPaise/100); const discountTotal=money(discountTotalPaise/100); const taxable=money(taxablePaise/100); const taxTotal=money(taxPaise/100); const grandTotal=money(grandPaise/100);
       await c.query(
         `INSERT INTO orders(id,tenant_id,outlet_id,price_list_id,order_number,idempotency_key,order_type,table_label,customer_name,customer_phone,currency,subtotal,taxable_value,tax_total,discount_total,grand_total,place_of_supply_state_code,place_of_supply_basis,notes,created_by)
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
         [orderId,p.tenantId,input.outletId,input.priceListId,orderNumber,input.idempotencyKey,input.orderType,input.tableLabel??null,input.customerName??null,input.customerPhone??null,list.rows[0].currency,subtotal,taxable,taxTotal,discountTotal,grandTotal,input.placeOfSupplyStateCode,input.placeOfSupplyBasis,input.notes??null,p.sub]);
+      // Deduct tracked stock in the same transaction as the POS order.
+      // A missing balance is treated as zero, so an unstocked item cannot oversell.
+      for(const item of prepared){
+        if(!item.inventoryTracked) continue;
+        await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand)
+          VALUES($1,$2,$3,$4,0) ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,
+          [p.tenantId,input.outletId,item.productId,item.variantId]);
+        const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances
+          WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,
+          [p.tenantId,input.outletId,item.productId,item.variantId]);
+        let movement:{quantityDelta:string;quantityAfter:string};
+        try{movement=calculateStockMovement(balance.rows[0].quantity_on_hand,item.quantity,'sale',4);}
+        catch(error){if(error instanceof RangeError)throw new ConflictException(`Insufficient stock for ${item.name}: ${error.message}`);throw error;}
+        const movementId=randomUUID();
+        await c.query(`INSERT INTO inventory_movements(id,tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,reason,reference,idempotency_key,recorded_by)
+          VALUES($1,$2,$3,$4,$5,'sale',$6,$7,'POS sale',$8,$9,$10)`,
+          [movementId,p.tenantId,input.outletId,item.productId,item.variantId,movement.quantityDelta,movement.quantityAfter,String(orderNumber),`pos:${orderId}:${item.id}`,p.sub]);
+        await c.query(`UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now()
+          WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid`,
+          [p.tenantId,input.outletId,item.productId,item.variantId,movement.quantityAfter]);
+      }
       for(let i=0;i<prepared.length;i++){
         const item=prepared[i]; if(!item) continue;
         await c.query('INSERT INTO order_items(id,tenant_id,order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_price,line_total,list_unit_price,discount_type,discount_value,discount_amount,notes,hsn_sac_code,taxable_value,tax_type,gst_rate,cess_rate,cgst_amount,sgst_amount,igst_amount,cess_amount,total_tax) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)',[item.id,p.tenantId,orderId,i+1,item.productId,item.variantId,item.name,item.sku,item.quantity.toFixed(4),money(item.pricePaise/100),money(item.linePaise/100),money(item.listPricePaise/100),item.discountType,item.discountValue,money(item.discountPaise/100),item.notes??null,item.hsn,money(item.taxablePaise/100),item.taxType,item.gstRate,item.cessRate,money(item.cgstPaise/100),money(item.sgstPaise/100),money(item.igstPaise/100),money(item.cessPaise/100),money(item.totalTaxPaise/100)]);
