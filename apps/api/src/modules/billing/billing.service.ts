@@ -100,6 +100,7 @@ export class BillingService {
              LEFT JOIN tax_profiles tp
                ON tp.tenant_id=p.tenant_id AND tp.id=COALESCE(v.tax_profile_id,p.tax_profile_id)
             WHERE p.tenant_id=$1 AND p.id=$2 AND p.is_active=true
+              AND ($4::uuid IS NULL OR v.id IS NOT NULL)
             ORDER BY pp.valid_from DESC LIMIT 1`,
           [p.tenantId,line.productId,input.priceListId,line.variantId??null],
         );
