@@ -15,7 +15,7 @@ Last updated: 2026-11-30
 - Restaurant registration creates a tenant, organization, first outlet, owner membership, owner role and initial permissions.
 - Multi-tenant membership listing and tenant switching.
 - Permission-checked outlet listing and creation endpoints.
-- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment. Variant, barcode, price and discount creation now require an active parent product, preventing new child records from being attached to archived products.
+- Tenant-scoped Product Master APIs for categories, units, product creation/search/detail/update/archive, variant create/update/deactivation, barcode registration/listing/lookup/update/soft-deactivation, price lists/product prices and discounts read APIs, outlet price-list assignment. Variant, barcode, price and discount creation now require an active parent product, preventing new child records from being attached to archived products; barcode registration also rejects inactive variants.
 - Product price and discount validity-window overlap prevention, serialized by tenant/price-list/product/variant transaction advisory locks; conflicting active periods are rejected.
 - Discount update lifecycle with tenant/price-list scoping, active-row validation, audit logging and overlap checks.
 - Barcode lifecycle migration adds soft deactivation while preserving historical barcode rows; active primary barcode uniqueness remains database-enforced.
@@ -25,10 +25,10 @@ Last updated: 2026-11-30
 - Six focused GST calculator tests covering intra/inter-state split, inclusive pricing, cess, exempt supplies and invalid jurisdiction codes.
 - Invoice draft creation from server-resolved active outlet price lists and product prices; no client-supplied unit prices accepted.
 - Invoice item and tax-line snapshots, including product names, HSN/SAC, tax rates, tax split and monetary amounts.
-- Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued.
+- Sequential outlet invoice numbering by financial year, allocated transactionally when a draft is issued; empty draft invoices are rejected before a number is consumed.
 - Database triggers prevent updates/deletes to issued invoice headers and their item/tax snapshots.
 - Invoice create, issue and read endpoints are tenant-scoped and permission-checked.
-- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage. CI now also runs focused authentication-service lifecycle tests.
+- Fourteen PostgreSQL migrations; clean-database migration and forced-RLS checks run in CI, including refresh-token session storage. CI runs focused authentication-service and invoice-lifecycle guard tests.
 - POS checkout now requires explicit merchant/accountant-confirmed place-of-supply state and an active product tax profile; applies the single active product/variant discount for the selected price list before GST, computes tax using the shared integer-paise calculator, and persists list-price, discount, net-price and tax snapshots on each order line.
 - POS order API with server-resolved price-list snapshots, tenant-scoped order listing/detail, explicit order status transitions and linked kitchen ticket creation.
 - Kitchen queue API with outlet-scoped active ticket listing, ticket-item snapshots, validated kitchen status transitions and linked order status updates.
