@@ -81,7 +81,7 @@ export default function Home(){
      <p style={{fontSize:10,color:'#9a7c51',lineHeight:1.5}}>This records a merchant-entered payment tender. It does not capture or verify money through a bank or payment gateway.</p>
     </aside>
    </div>
-   <section style={{...panel,marginTop:16}}><div style={sectionhead}><div><b>Recent orders</b><div style={muted}>Latest orders for the selected outlet.</div></div><button onClick={()=>loadOrders(outletId)} style={navlink}><Activity size={14}/> Refresh</button></div>{orders.slice(0,8).map(o=><div key={o.id} style={orderrow}><span><b>#{o.order_number}</b> · {o.order_type.replace('_',' ')}</span><span>{o.status}</span><b>{money(Number(o.grand_total))}</b></div>)}{!orders.length&&<p style={muted}>No orders yet for this outlet.</p>}</section>
+   <section style={{...panel,marginTop:16}}><div style={sectionhead}><div><b>Recent orders</b><div style={muted}>Latest orders for the selected outlet.</div></div><button onClick={()=>loadOrders(outletId)} style={navlink}><Activity size={14}/> Refresh</button></div>{orders.slice(0,8).map(o=><div key={o.id} style={orderrow}><span><b>#{o.order_number}</b> · {o.order_type.replace('_',' ')}</span><span>{o.status}</span><b>{money(Number(o.grand_total))}</b><Link href={`/orders/${o.id}/receipt`} target="_blank" rel="noreferrer" style={{color:"#42634a",fontWeight:700,textDecoration:"none"}}>Receipt ↗</Link></div>)}{!orders.length&&<p style={muted}>No orders yet for this outlet.</p>}</section>
   </section>
  </main>;
 }
