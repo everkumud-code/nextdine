@@ -15,7 +15,7 @@ function scaled(value:number|string,digits:number):bigint{
  const raw=String(value);const match=/^(\d+)(?:\.(\d+))?$/.exec(raw);
  if(!match)throw new BadRequestException('Invalid decimal value');
  const fraction=match[2]??'';if(fraction.length>digits)throw new BadRequestException(`Value supports at most ${digits} decimal places`);
- return BigInt(match[1])*10n**BigInt(digits)+BigInt(fraction.padEnd(digits,'0')||'0');
+ return BigInt(match[1]??'0')*10n**BigInt(digits)+BigInt(fraction.padEnd(digits,'0')||'0');
 }
 function money(paise:bigint):string{return (paise/100n).toString()+'.'+(paise%100n).toString().padStart(2,'0');}
 function lineAmounts(item:ReceiptItem){
@@ -128,7 +128,7 @@ export class PurchasesService{
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'received',$9,$10,$11,$12,$13,$14)`,
     [receiptId,p.tenantId,outletId,i.vendorId,receiptNumber,i.supplierInvoiceNumber,i.supplierInvoiceDate,i.receivedDate,money(subtotal),money(taxTotal),money(grandTotal),i.notes??null,p.sub,i.idempotencyKey]);
    for(let index=0;index<prepared.length;index++){
-    const row=prepared[index],item=row.item;
+    const row=prepared[index];if(!row)throw new BadRequestException('Invalid purchase receipt line');const item=row.item;
     await c.query(`INSERT INTO purchase_receipt_items(tenant_id,receipt_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
      [p.tenantId,receiptId,index+1,item.productId,item.variantId??null,row.productName,row.sku,item.quantity,item.unitCost,item.taxRate,row.amounts.taxable,row.amounts.tax,row.amounts.total]);
