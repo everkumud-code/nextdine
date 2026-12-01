@@ -134,6 +134,10 @@ jobs:
           END $body$;
           ROLLBACK;
           SQL
+      - name: Exercise issued invoice snapshot immutability
+        env:
+          PGPASSWORD: ci-only-password
+        run: psql -h localhost -U nextdine_admin -d nextdine -v ON_ERROR_STOP=1 -f infra/postgres/tests/issued-invoice-snapshot-guards.sql
       - name: Check architecture docs
         run: |
           test -f README.md
