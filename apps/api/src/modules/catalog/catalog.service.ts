@@ -29,6 +29,10 @@ export class CatalogService {
     const r=await c.query('SELECT id FROM '+table+' WHERE id=$1 AND tenant_id=$2',[id,tenantId]);
     if(!r.rowCount) throw new NotFoundException(({products:'Product',price_lists:'Price list',categories:'Category',units:'Unit'} as const)[table]+' not found');
   }
+  private async activePriceList(c:PoolClient,priceListId:string,tenantId:string){
+    const r=await c.query('SELECT id FROM price_lists WHERE id=$1 AND tenant_id=$2 AND is_active=true',[priceListId,tenantId]);
+    if(!r.rowCount)throw new NotFoundException('Active price list not found');
+  }
   private async activeProduct(c:PoolClient,productId:string,tenantId:string){
     const r=await c.query('SELECT id FROM products WHERE id=$1 AND tenant_id=$2 AND is_active=true',[productId,tenantId]);
     if(!r.rowCount)throw new NotFoundException('Active product not found');
@@ -97,7 +101,7 @@ export class CatalogService {
   async createDiscount(p:AccessClaims,priceListId:string,i:DiscountInput){
     return this.unique(()=>withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.pricing.manage.tenant');
-      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      await this.activePriceList(c,priceListId,p.tenantId);
       await this.activeProduct(c,i.productId,p.tenantId);
       const variantId=i.variantId??null;
       if(variantId){const v=await c.query('SELECT id FROM product_variants WHERE id=$1 AND product_id=$2 AND tenant_id=$3 AND is_active=true',[variantId,i.productId,p.tenantId]);if(!v.rowCount)throw new NotFoundException('Active variant not found for this product');}
@@ -130,7 +134,7 @@ export class CatalogService {
   async setPrice(p:AccessClaims,priceListId:string,i:PriceInput){
     return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
       await this.permission(c,p,'catalog.pricing.manage.tenant');
-      await this.exists(c,'price_lists',priceListId,p.tenantId);
+      await this.activePriceList(c,priceListId,p.tenantId);
       await this.activeProduct(c,i.productId,p.tenantId);
       const variantId=i.variantId??null;
       if(variantId){
