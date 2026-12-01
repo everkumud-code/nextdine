@@ -8,8 +8,9 @@ import { CatalogModule } from './catalog/catalog.module';
 import { BillingModule } from './billing/billing.module';
 import { OrdersModule } from './orders/orders.module';
 import { CashRegisterModule } from './cash-register/cash-register.module';
+import { InventoryModule } from './inventory/inventory.module';
 
 @Module({
-  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule, CashRegisterModule],
+  imports: [ConfigModule.forRoot({ isGlobal: true }), DatabaseModule, HealthModule, AuthModule, OnboardingModule, CatalogModule, BillingModule, OrdersModule, CashRegisterModule, InventoryModule],
 })
 export class AppModule {}
