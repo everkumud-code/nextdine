@@ -261,6 +261,8 @@ export class PurchasesService{
    const duplicate=await c.query('SELECT id,payment_number,amount,payment_date,method,reference,notes FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2 AND vendor_id=$3 AND idempotency_key=$4',[p.tenantId,outletId,i.vendorId,i.idempotencyKey]);
    if(duplicate.rowCount){const old=duplicate.rows[0];if(scaled(Number(old.amount),2)!==scaled(i.amount,2)||String(old.payment_date).slice(0,10)!==i.paymentDate||old.method!==i.method||(old.reference??'')!==(i.reference??'')||(old.notes??'')!==(i.notes??''))throw new ConflictException('Idempotency key was used for a different payment request');return {payment:old,replayed:true};}
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':vendor-payment']);
+   const lockedDuplicate=await c.query('SELECT id,payment_number,amount,payment_date,method,reference,notes FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2 AND vendor_id=$3 AND idempotency_key=$4',[p.tenantId,outletId,i.vendorId,i.idempotencyKey]);
+   if(lockedDuplicate.rowCount){const old=lockedDuplicate.rows[0];if(scaled(Number(old.amount),2)!==scaled(i.amount,2)||String(old.payment_date).slice(0,10)!==i.paymentDate||old.method!==i.method||(old.reference??'')!==(i.reference??'')||(old.notes??'')!==(i.notes??''))throw new ConflictException('Idempotency key was used for a different payment request');return {payment:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(payment_number),0)+1 AS next_number FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const id=randomUUID(),amount=money(scaled(i.amount,2));
    await c.query(`INSERT INTO vendor_payments(id,tenant_id,outlet_id,vendor_id,payment_number,payment_date,method,amount,reference,notes,idempotency_key,recorded_by)
@@ -311,6 +313,8 @@ export class PurchasesService{
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
    if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':supplier-return']);
+   const lockedReplay=await c.query('SELECT id,return_number,vendor_id,credit_note_number,return_date,notes,grand_total FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||old.credit_note_number!==i.creditNoteNumber||String(old.return_date).slice(0,10)!==i.returnDate||(old.notes??'')!==(i.notes??'')||!(await this.supplierReturnReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different supplier return request');return {return:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(return_number),0)+1 AS next_number FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:{item:ReturnItem;source:any;amounts:ReturnType<typeof lineAmounts>}[]=[];
    let subtotal=0n,taxTotal=0n;
