@@ -53,3 +53,12 @@ test('supplier return cumulative quantity guard rejects duplicate lines above av
  assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-1',0.01,20000n),false);
  assert.equal(requested.get('receipt-line-1'),20000n);
 });
+test('supplier return quantity guard keeps separate receipt lines independent and rejects invalid decimals',()=>{
+ const requested=new Map<string,bigint>();
+ assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-a',1,10000n),true);
+ assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-b',1,10000n),true);
+ assert.throws(()=>addRequestedQuantityWithinAvailable(requested,'receipt-line-a',-0.1,10000n),/Invalid decimal/);
+ assert.throws(()=>addRequestedQuantityWithinAvailable(requested,'receipt-line-a',1.00001,10000n),/decimal places/);
+ assert.equal(requested.get('receipt-line-a'),10000n);
+ assert.equal(requested.get('receipt-line-b'),10000n);
+});
