@@ -5,7 +5,7 @@ import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
 import { calculateStockMovement } from '../inventory/inventory.calculator';
-import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money } from './purchases.calculator';
+import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money, samePurchaseReplayLines, sameSupplierReturnReplayLines } from './purchases.calculator';
 
 type VendorInput={name:string;legalName?:string|null;gstin?:string|null;phone?:string|null;email?:string|null;contactPerson?:string|null;paymentTermsDays:number;openingBalance:number;openingBalanceType:'payable'|'advance'};
 type ReceiptItem={productId:string;variantId?:string|null;purchaseOrderItemId?:string;quantity:number;unitCost:number;taxRate:number};
@@ -26,15 +26,10 @@ export class PurchasesService{
    OR EXISTS(SELECT 1 FROM membership_roles mr JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id WHERE mr.tenant_id=$1 AND mr.membership_id=$2 AND rp.permission_code='outlets.view.tenant')`,[p.tenantId,p.membershipId,outletId]);
   if(!r.rowCount)throw new ForbiddenException('Membership is not assigned to this outlet');
  }
- private sameReceiptItems(a:ReceiptItem[],b:ReceiptItem[]){
-  const key=(x:ReceiptItem)=>[x.productId,x.variantId??'',x.purchaseOrderItemId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,4).toString(),scaled(x.taxRate,3).toString()].join('|');
-  const left=a.map(key).sort(),right=b.map(key).sort();
-  return left.length===right.length&&left.every((value,index)=>value===right[index]);
- }
  private async receiptReplayMatches(c:PoolClient,tenantId:string,receiptId:string,items:ReceiptItem[]){
   const rows=await c.query('SELECT product_id,variant_id,purchase_order_item_id,quantity,unit_cost,tax_rate FROM purchase_receipt_items WHERE tenant_id=$1 AND receipt_id=$2 ORDER BY line_number',[tenantId,receiptId]);
   const saved:ReceiptItem[]=rows.rows.map((r:any)=>({productId:r.product_id,variantId:r.variant_id,purchaseOrderItemId:r.purchase_order_item_id??undefined,quantity:Number(r.quantity),unitCost:Number(r.unit_cost),taxRate:Number(r.tax_rate)}));
-  return this.sameReceiptItems(items,saved);
+  return samePurchaseReplayLines(items,saved);
  }
  private async audit(c:PoolClient,p:AccessClaims,action:string,type:string,id:string,metadata:unknown){
   await c.query('INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[p.tenantId,p.sub,action,type,id,JSON.stringify(metadata)]);
@@ -197,10 +192,8 @@ export class PurchasesService{
  }
  private async purchaseOrderReplayMatches(c:PoolClient,tenantId:string,orderId:string,items:any[]){
   const rows=await c.query('SELECT product_id,variant_id,quantity,unit_cost,tax_rate FROM purchase_order_items WHERE tenant_id=$1 AND purchase_order_id=$2 ORDER BY line_number',[tenantId,orderId]);
-  const key=(x:any)=>[x.productId,x.variantId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,4).toString(),scaled(x.taxRate,3).toString()].join('|');
-  const requested=items.map(key).sort();
-  const saved=rows.rows.map((r:any)=>key({productId:r.product_id,variantId:r.variant_id,quantity:Number(r.quantity),unitCost:Number(r.unit_cost),taxRate:Number(r.tax_rate)})).sort();
-  return requested.length===saved.length&&requested.every((value,index)=>value===saved[index]);
+  const saved=rows.rows.map((r:any)=>({productId:r.product_id,variantId:r.variant_id,quantity:Number(r.quantity),unitCost:Number(r.unit_cost),taxRate:Number(r.tax_rate)}));
+  return samePurchaseReplayLines(items,saved);
  }
  async createPurchaseOrder(p:AccessClaims,outletId:string,i:any){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
@@ -299,9 +292,8 @@ export class PurchasesService{
  }
  private async supplierReturnReplayMatches(c:PoolClient,tenantId:string,returnId:string,items:ReturnItem[]){
   const rows=await c.query('SELECT purchase_receipt_item_id,quantity FROM vendor_return_items WHERE tenant_id=$1 AND return_id=$2 ORDER BY line_number',[tenantId,returnId]);
-  const key=(x:ReturnItem)=>[x.purchaseReceiptItemId,scaled(x.quantity,4).toString()].join('|');
-  const requested=items.map(key).sort(),saved=rows.rows.map((r:any)=>key({purchaseReceiptItemId:r.purchase_receipt_item_id,quantity:Number(r.quantity)})).sort();
-  return requested.length===saved.length&&requested.every((value,index)=>value===saved[index]);
+  const saved:ReturnItem[]=rows.rows.map((r:any)=>({purchaseReceiptItemId:r.purchase_receipt_item_id,quantity:Number(r.quantity)}));
+  return sameSupplierReturnReplayLines(items,saved);
  }
  async returnGoods(p:AccessClaims,outletId:string,i:ReturnInput){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
