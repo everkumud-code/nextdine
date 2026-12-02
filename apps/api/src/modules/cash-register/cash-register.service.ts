@@ -4,7 +4,7 @@ import { Pool, PoolClient } from 'pg';
 import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
-import { assertCashAvailable, calculateExpectedCash } from './cash-register.calculator';
+import { assertCashAvailable, calculateCashVariance, calculateExpectedCash } from './cash-register.calculator';
 
 @Injectable()
 export class CashRegisterService {
@@ -86,8 +86,8 @@ export class CashRegisterService {
       const s=await c.query("SELECT id FROM cash_register_sessions WHERE tenant_id=$1 AND outlet_id=$2 AND status='open' FOR UPDATE",[p.tenantId,input.outletId]);
       if(!s.rowCount) throw new ConflictException('No open cash register session exists for this outlet');
       const snapshot=await this.snapshot(c,p.tenantId,s.rows[0].id);
-      const expected=Number(snapshot.expected_cash); const variance=Number((input.countedCash-expected).toFixed(2));
-      await c.query("UPDATE cash_register_sessions SET status='closed',expected_cash=$3,counted_cash=$4,variance=$5,closing_note=$6,closed_by=$7,closed_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,s.rows[0].id,expected.toFixed(2),input.countedCash.toFixed(2),variance.toFixed(2),input.note??null,p.sub]);
+      const expected=snapshot.expected_cash; const variance=calculateCashVariance(expected,input.countedCash);
+      await c.query("UPDATE cash_register_sessions SET status='closed',expected_cash=$3,counted_cash=$4,variance=$5,closing_note=$6,closed_by=$7,closed_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,s.rows[0].id,expected,input.countedCash.toFixed(2),variance,input.note??null,p.sub]);
       await c.query("INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,'cash_register.closed','cash_register_session',$3,$4::jsonb)",[p.tenantId,p.sub,s.rows[0].id,JSON.stringify({expectedCash:expected,countedCash:input.countedCash,variance})]);
       return {session:await this.snapshot(c,p.tenantId,s.rows[0].id)};
     });
