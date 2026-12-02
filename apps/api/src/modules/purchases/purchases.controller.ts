@@ -89,6 +89,12 @@ export class PurchasesController{
   const parsed=z.object({reason:z.string().trim().min(3).max(500)}).strict().safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
   return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'reject',parsed.data.reason);
  }
+ @Get(':outletId/orders/approved-lines/:vendorId')
+ receivableOrderLines(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('vendorId') vendorId:string){
+  const outlet=uuid.safeParse(outletId),vendor=uuid.safeParse(vendorId);
+  if(!outlet.success||!vendor.success)throw new BadRequestException({code:'INVALID_ID'});
+  return this.purchases.listReceivablePurchaseOrderLines(principal(req),outlet.data,vendor.data);
+ }
  @Get(':outletId/receipts') list(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
   const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
   return this.purchases.listReceipts(principal(req),id.data);
