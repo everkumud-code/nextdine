@@ -10,7 +10,7 @@ const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadR
 const purchaseOrderSchema=z.object({
  vendorId:uuid,orderDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expectedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
  notes:z.string().trim().max(1000).optional(),
- items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),purchaseOrderItemId:uuid.optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
+ items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
 const vendorSchema=z.object({
  name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(180).nullable().optional(),
@@ -24,7 +24,7 @@ const receiptSchema=z.object({
  vendorId:uuid,supplierInvoiceNumber:z.string().trim().min(1).max(80),
  supplierInvoiceDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),receivedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
  notes:z.string().trim().max(1000).optional(),
- items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
+ items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),purchaseOrderItemId:uuid.optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
 const supplierReturnSchema=z.object({
  vendorId:uuid,creditNoteNumber:z.string().trim().min(1).max(80),
