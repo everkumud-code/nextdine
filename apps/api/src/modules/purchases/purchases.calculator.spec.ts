@@ -92,3 +92,9 @@ test('supplier return replay detects receipt-item identity changes',()=>{
   [{purchaseReceiptItemId:'receipt-b',quantity:'1.0000'}],
  ),false);
 });
+
+test('paise formatter renders signed amounts with a single leading sign',()=>{
+ assert.equal(formatPaise(-1n),'-0.01');
+ assert.equal(formatPaise(-12345n),'-123.45');
+ assert.equal(formatPaise(0n),'0.00');
+});
