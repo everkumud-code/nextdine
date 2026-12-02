@@ -34,4 +34,5 @@ test('purchase receipt movement increases outlet stock',()=>{
 test('supplier return movement depletes stock and rejects excess quantity',()=>{
   assert.deepEqual(calculateStockMovement('7.5000',2.25,'return_out',3),{quantityDelta:'-2.2500',quantityAfter:'5.2500'});
   assert.throws(()=>calculateStockMovement('1.0000',1.0001,'return_out',4),/Insufficient stock/);
+  assert.throws(()=>calculateStockMovement('5.0000',0.1234,'return_out',2),/decimal places/);
 });
