@@ -309,6 +309,7 @@ export class PurchasesService{
    if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||old.credit_note_number!==i.creditNoteNumber||String(old.return_date).slice(0,10)!==i.returnDate||(old.notes??'')!==(i.notes??'')||!(await this.supplierReturnReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different supplier return request');return {return:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(return_number),0)+1 AS next_number FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:{item:ReturnItem;source:any;amounts:ReturnType<typeof lineAmounts>}[]=[];
+   const requestedByReceiptItem=new Map<string,bigint>();
    let subtotal=0n,taxTotal=0n;
    for(const item of i.items){
     const source=await c.query(`SELECT i.id,i.receipt_id,i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.unit_cost,i.tax_rate,
@@ -324,7 +325,9 @@ export class PurchasesService{
     if(row.vendor_id!==i.vendorId||row.outlet_id!==outletId||row.status!=='received')throw new BadRequestException('Return line must belong to a received purchase from this vendor and outlet');
     const returned=await c.query('SELECT COALESCE(SUM(quantity),0)::numeric(14,4) AS quantity FROM vendor_return_items WHERE tenant_id=$1 AND purchase_receipt_item_id=$2',[p.tenantId,item.purchaseReceiptItemId]);
     const available=scaled(row.quantity,4)-scaled(returned.rows[0].quantity,4);
-    if(scaled(item.quantity,4)>available)throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
+    const requested=(requestedByReceiptItem.get(item.purchaseReceiptItemId)??0n)+scaled(item.quantity,4);
+    if(requested>available)throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
+    requestedByReceiptItem.set(item.purchaseReceiptItemId,requested);
     const amounts=lineAmounts(item.quantity,row.unit_cost,row.tax_rate);
     subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
     prepared.push({item,source:row,amounts});
