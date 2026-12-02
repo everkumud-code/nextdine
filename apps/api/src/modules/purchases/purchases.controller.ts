@@ -78,6 +78,11 @@ export class PurchasesController{
   const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
   return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'approve');
  }
+ @Post(':outletId/orders/:orderId/cancel')
+ cancelOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string){
+  const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
+  return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'cancel');
+ }
  @Post(':outletId/orders/:orderId/reject')
  rejectOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string,@Body() body:unknown){
   const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
