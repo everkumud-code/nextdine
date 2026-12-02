@@ -10,7 +10,16 @@ export type DrawerAmounts = {
 };
 
 function toPaise(value: number | string): bigint {
-  const raw = typeof value === 'number' ? value.toFixed(2) : value.trim();
+  let raw: string;
+  if (typeof value === 'number') {
+    const scaled = value * 100;
+    if (!Number.isFinite(value) || Math.abs(scaled - Math.round(scaled)) >= 1e-7) {
+      throw new RangeError('Cash amounts must be non-negative values with at most two decimal places');
+    }
+    raw = value.toFixed(2);
+  } else {
+    raw = value.trim();
+  }
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(raw);
   if (!match) throw new RangeError('Cash amounts must be non-negative values with at most two decimal places');
   return BigInt(match[1] ?? '0') * 100n + BigInt((match[2] ?? '').padEnd(2, '0') || '0');
