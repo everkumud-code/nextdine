@@ -26,6 +26,16 @@ export class PurchasesService{
    OR EXISTS(SELECT 1 FROM membership_roles mr JOIN role_permissions rp ON rp.tenant_id=mr.tenant_id AND rp.role_id=mr.role_id WHERE mr.tenant_id=$1 AND mr.membership_id=$2 AND rp.permission_code='outlets.view.tenant')`,[p.tenantId,p.membershipId,outletId]);
   if(!r.rowCount)throw new ForbiddenException('Membership is not assigned to this outlet');
  }
+ private sameReceiptItems(a:ReceiptItem[],b:ReceiptItem[]){
+  const key=(x:ReceiptItem)=>[x.productId,x.variantId??'',x.purchaseOrderItemId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,2).toString(),scaled(x.taxRate,2).toString()].join('|');
+  const left=a.map(key).sort(),right=b.map(key).sort();
+  return left.length===right.length&&left.every((value,index)=>value===right[index]);
+ }
+ private async receiptReplayMatches(c:PoolClient,tenantId:string,receiptId:string,items:ReceiptItem[]){
+  const rows=await c.query('SELECT product_id,variant_id,purchase_order_item_id,quantity,unit_cost,tax_rate FROM purchase_receipt_items WHERE tenant_id=$1 AND receipt_id=$2 ORDER BY line_number',[tenantId,receiptId]);
+  const saved:ReceiptItem[]=rows.rows.map((r:any)=>({productId:r.product_id,variantId:r.variant_id,purchaseOrderItemId:r.purchase_order_item_id??undefined,quantity:Number(r.quantity),unitCost:Number(r.unit_cost),taxRate:Number(r.tax_rate)}));
+  return this.sameReceiptItems(items,saved);
+ }
  private async audit(c:PoolClient,p:AccessClaims,action:string,type:string,id:string,metadata:unknown){
   await c.query('INSERT INTO audit_logs(tenant_id,actor_user_id,action,resource_type,resource_id,metadata) VALUES($1,$2,$3,$4,$5,$6::jsonb)',[p.tenantId,p.sub,action,type,id,JSON.stringify(metadata)]);
  }
@@ -86,14 +96,14 @@ export class PurchasesService{
    if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
    const replay=await c.query('SELECT id,receipt_number,vendor_id,supplier_invoice_number,grand_total FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
    if(replay.rowCount){
-    const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber)throw new ConflictException('Idempotency key was already used for another purchase receipt');
+    const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber||!(await this.receiptReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase receipt request');
     return {receipt:old,replayed:true};
    }
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
    if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':purchase-receipt']);
    const lockedReplay=await c.query('SELECT id,receipt_number,vendor_id,supplier_invoice_number,grand_total FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
-   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber)throw new ConflictException('Idempotency key was already used for another purchase receipt');return {receipt:old,replayed:true};}
+   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber||!(await this.receiptReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase receipt request');return {receipt:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(receipt_number),0)+1 AS next_number FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:{item:ReceiptItem;productName:string;sku:string|null;precision:number;amounts:ReturnType<typeof lineAmounts>}[]=[];
    let subtotal=0n,taxTotal=0n;
