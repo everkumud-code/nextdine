@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { AccessTokenGuard } from '../auth/access-token.guard';
 import type { AccessClaims } from '../auth/auth.types';
 import { PurchasesService } from './purchases.service';
-import { isoCalendarDate } from './purchases.validation';
+import { isoCalendarDate, isCalendarDateOnOrAfter } from './purchases.validation';
 
 const uuid=z.string().uuid();
 const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadRequestException('Authenticated principal missing');return req.user;};
@@ -13,7 +13,7 @@ const purchaseOrderSchema=z.object({
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict().superRefine((value,ctx)=>{
- if(value.expectedDate && value.expectedDate < value.orderDate){
+ if(value.expectedDate && !isCalendarDateOnOrAfter(value.expectedDate,value.orderDate)){
   ctx.addIssue({code:z.ZodIssueCode.custom,path:['expectedDate'],message:'Expected date cannot be earlier than the order date'});
  }
 });
