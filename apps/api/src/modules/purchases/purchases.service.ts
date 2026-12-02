@@ -5,7 +5,7 @@ import { PG_POOL } from '../../database/database.module';
 import { withTenantTransaction } from '../../database/tenant-context';
 import type { AccessClaims } from '../auth/auth.types';
 import { calculateStockMovement } from '../inventory/inventory.calculator';
-import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money, samePurchaseReplayLines, sameSupplierReturnReplayLines } from './purchases.calculator';
+import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money, samePurchaseReplayLines, sameSupplierReturnReplayLines, addRequestedQuantityWithinAvailable } from './purchases.calculator';
 
 type VendorInput={name:string;legalName?:string|null;gstin?:string|null;phone?:string|null;email?:string|null;contactPerson?:string|null;paymentTermsDays:number;openingBalance:number;openingBalanceType:'payable'|'advance'};
 type ReceiptItem={productId:string;variantId?:string|null;purchaseOrderItemId?:string;quantity:number;unitCost:number;taxRate:number};
@@ -325,9 +325,7 @@ export class PurchasesService{
     if(row.vendor_id!==i.vendorId||row.outlet_id!==outletId||row.status!=='received')throw new BadRequestException('Return line must belong to a received purchase from this vendor and outlet');
     const returned=await c.query('SELECT COALESCE(SUM(quantity),0)::numeric(14,4) AS quantity FROM vendor_return_items WHERE tenant_id=$1 AND purchase_receipt_item_id=$2',[p.tenantId,item.purchaseReceiptItemId]);
     const available=scaled(row.quantity,4)-scaled(returned.rows[0].quantity,4);
-    const requested=(requestedByReceiptItem.get(item.purchaseReceiptItemId)??0n)+scaled(item.quantity,4);
-    if(requested>available)throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
-    requestedByReceiptItem.set(item.purchaseReceiptItemId,requested);
+    if(!addRequestedQuantityWithinAvailable(requestedByReceiptItem,item.purchaseReceiptItemId,item.quantity,available))throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
     const amounts=lineAmounts(item.quantity,row.unit_cost,row.tax_rate);
     subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
     prepared.push({item,source:row,amounts});
