@@ -7,6 +7,11 @@ import { PurchasesService } from './purchases.service';
 
 const uuid=z.string().uuid();
 const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadRequestException('Authenticated principal missing');return req.user;};
+const purchaseOrderSchema=z.object({
+ vendorId:uuid,orderDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/),expectedDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).nullable().optional(),
+ notes:z.string().trim().max(1000).optional(),
+ items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
+}).strict();
 const vendorSchema=z.object({
  name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(180).nullable().optional(),
  gstin:z.string().trim().toUpperCase().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/).nullable().optional(),
@@ -50,6 +55,35 @@ export class VendorsController{
 @UseGuards(AccessTokenGuard)
 export class PurchasesController{
  constructor(private readonly purchases:PurchasesService){}
+
+ @Get(':outletId/orders')
+ listOrders(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  return this.purchases.listPurchaseOrders(principal(req),id.data);
+ }
+ @Post(':outletId/orders')
+ createOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
+  const parsed=purchaseOrderSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  return this.purchases.createPurchaseOrder(principal(req),id.data,{...parsed.data,idempotencyKey:key});
+ }
+ @Post(':outletId/orders/:orderId/submit')
+ submitOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string){
+  const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
+  return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'submit');
+ }
+ @Post(':outletId/orders/:orderId/approve')
+ approveOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string){
+  const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
+  return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'approve');
+ }
+ @Post(':outletId/orders/:orderId/reject')
+ rejectOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string,@Body() body:unknown){
+  const a=uuid.safeParse(outletId),b=uuid.safeParse(orderId);if(!a.success||!b.success)throw new BadRequestException({code:'INVALID_ID'});
+  const parsed=z.object({reason:z.string().trim().min(3).max(500)}).strict().safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  return this.purchases.transitionPurchaseOrder(principal(req),a.data,b.data,'reject',parsed.data.reason);
+ }
  @Get(':outletId/receipts') list(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
   const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
   return this.purchases.listReceipts(principal(req),id.data);
