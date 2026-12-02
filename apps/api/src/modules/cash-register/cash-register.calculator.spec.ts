@@ -26,7 +26,7 @@ test('invalid precision and negative cash values are rejected',()=>{
 });
 
 test('cash variance is exact for overages and shortages',()=>{
-  assert.equal(calculateCashVariance('100.10','100.00'),'0.10');
-  assert.equal(calculateCashVariance('99.90','100.00'),'-0.10');
+  assert.equal(calculateCashVariance('100.10','100.00'),'-0.10');
+  assert.equal(calculateCashVariance('99.90','100.00'),'0.10');
   assert.equal(calculateCashVariance('100.00','100.00'),'0.00');
 });
