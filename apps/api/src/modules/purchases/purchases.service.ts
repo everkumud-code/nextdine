@@ -238,6 +238,7 @@ export class PurchasesService{
    if(grandTotal>0n)await c.query(`INSERT INTO vendor_ledger_entries(tenant_id,vendor_id,outlet_id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,idempotency_key,recorded_by)
     VALUES($1,$2,$3,'debit_note','vendor_return',$4,$5,0,$6,$7,$8)`,
     [p.tenantId,i.vendorId,outletId,id,money(grandTotal),'Supplier return credit note '+i.creditNoteNumber,'supplier-return:'+id,p.sub]);
+   await c.query("UPDATE vendor_returns SET status='posted' WHERE tenant_id=$1 AND id=$2 AND status='draft'",[p.tenantId,id]);
    await this.audit(c,p,'purchases.supplier_returned','vendor_return',id,{outletId,vendorId:i.vendorId,returnNumber:number,grandTotal:money(grandTotal),lineCount:prepared.length});
    return {return:{id,returnNumber:number,vendorId:i.vendorId,subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(grandTotal),status:'posted'},replayed:false};
   });
