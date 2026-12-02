@@ -21,6 +21,12 @@ const receiptSchema=z.object({
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
+const supplierReturnSchema=z.object({
+ vendorId:uuid,creditNoteNumber:z.string().trim().min(1).max(80),
+ returnDate:z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+ notes:z.string().trim().max(1000).optional(),
+ items:z.array(z.object({purchaseReceiptItemId:uuid,quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001)}).strict()).min(1).max(200)
+}).strict();
 const paymentSchema=z.object({
  vendorId:uuid,paymentDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
  method:z.enum(['cash','upi','card','bank_transfer','cheque','other']),
@@ -60,4 +66,24 @@ export class PurchasesController{
   const parsed=paymentSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
   return this.purchases.recordPayment(principal(req),id.data,{...parsed.data,paymentDate:parsed.data.paymentDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
  }
+ @Get(':outletId/returns')
+ listReturns(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  return this.purchases.listReturns(principal(req),id.data);
+ }
+ @Get(':outletId/returnable-items/:vendorId')
+ returnableItems(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('vendorId') vendorId:string){
+  const outlet=uuid.safeParse(outletId),vendor=uuid.safeParse(vendorId);
+  if(!outlet.success||!vendor.success)throw new BadRequestException({code:'INVALID_ID'});
+  return this.purchases.listReturnableItems(principal(req),outlet.data,vendor.data);
+ }
+ @Post(':outletId/returns')
+ returnGoods(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
+  const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
+  if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
+  const parsed=supplierReturnSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  if(new Set(parsed.data.items.map(x=>x.purchaseReceiptItemId)).size!==parsed.data.items.length)throw new BadRequestException('Each original purchase line may appear only once');
+  return this.purchases.returnGoods(principal(req),id.data,{...parsed.data,returnDate:parsed.data.returnDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+ }
+
 }
