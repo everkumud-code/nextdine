@@ -7,7 +7,9 @@ export function decimalToScaled(value:number|string,digits:number):bigint{
  return BigInt(match[1]??'0')*10n**BigInt(digits)+BigInt(fraction.padEnd(digits,'0')||'0');
 }
 export function formatPaise(paise:bigint):string{
- return (paise/100n).toString()+'.'+(paise%100n).toString().padStart(2,'0');
+ const sign=paise<0n?'-':'';
+ const absolute=paise<0n?-paise:paise;
+ return sign+(absolute/100n).toString()+'.'+(absolute%100n).toString().padStart(2,'0');
 }
 export function calculatePurchaseLineAmounts(quantity:number|string,unitCost:number|string,taxRate:number|string):PurchaseLineAmounts{
  const quantityUnits=decimalToScaled(quantity,4),costUnits=decimalToScaled(unitCost,4),rate=decimalToScaled(taxRate,3);
