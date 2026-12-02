@@ -68,7 +68,7 @@ Tenant selection may be requested by the client only among memberships already a
 - POST /purchases/:outletId/orders/:orderId/reject — reject a submitted PO with a reason; transitions are audited and status changes are database-guarded.
 - POST /purchases/:outletId/orders/:orderId/cancel — cancel a draft, submitted or rejected PO; action is permission-checked and audited.
 - GET /purchases/:outletId/receipts — outlet-scoped GRN history.
-- POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable.
+- POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable. Optional `purchaseOrderItemId` links a line to an approved PO; vendor, outlet, product and variant must match, and cumulative receipts cannot exceed the ordered quantity.
 - POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.
 - GET /purchases/:outletId/returns — outlet-scoped supplier debit-note history.
 - GET /purchases/:outletId/returnable-items/:vendorId — received supplier lines with remaining returnable quantities.
