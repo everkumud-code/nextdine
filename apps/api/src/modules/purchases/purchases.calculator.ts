@@ -19,13 +19,13 @@ export function calculatePurchaseLineAmounts(quantity:number|string,unitCost:num
 
 export type PurchaseReplayLine={productId:string;variantId?:string|null;purchaseOrderItemId?:string|null;quantity:number|string;unitCost:number|string;taxRate:number|string};
 export function samePurchaseReplayLines(left:PurchaseReplayLine[],right:PurchaseReplayLine[]):boolean{
- const key=(x:PurchaseReplayLine)=>[x.productId,x.variantId??'',x.purchaseOrderItemId??'',decimalToScaled(x.quantity,4).toString(),decimalToScaled(x.unitCost,4).toString(),decimalToScaled(x.taxRate,3).toString()].join('|');
+ const key=(x:PurchaseReplayLine)=>JSON.stringify([x.productId,x.variantId??'',x.purchaseOrderItemId??'',decimalToScaled(x.quantity,4).toString(),decimalToScaled(x.unitCost,4).toString(),decimalToScaled(x.taxRate,3).toString()]);
  const a=left.map(key).sort(),b=right.map(key).sort();
  return a.length===b.length&&a.every((value,index)=>value===b[index]);
 }
 export type SupplierReturnReplayLine={purchaseReceiptItemId:string;quantity:number|string};
 export function sameSupplierReturnReplayLines(left:SupplierReturnReplayLine[],right:SupplierReturnReplayLine[]):boolean{
- const key=(x:SupplierReturnReplayLine)=>[x.purchaseReceiptItemId,decimalToScaled(x.quantity,4).toString()].join('|');
+ const key=(x:SupplierReturnReplayLine)=>JSON.stringify([x.purchaseReceiptItemId,decimalToScaled(x.quantity,4).toString()]);
  const a=left.map(key).sort(),b=right.map(key).sort();
  return a.length===b.length&&a.every((value,index)=>value===b[index]);
 }
