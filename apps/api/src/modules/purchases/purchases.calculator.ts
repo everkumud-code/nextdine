@@ -29,3 +29,10 @@ export function sameSupplierReturnReplayLines(left:SupplierReturnReplayLine[],ri
  const a=left.map(key).sort(),b=right.map(key).sort();
  return a.length===b.length&&a.every((value,index)=>value===b[index]);
 }
+
+export function addRequestedQuantityWithinAvailable(requested:Map<string,bigint>,itemId:string,quantity:number|string,available:bigint):boolean{
+ const next=(requested.get(itemId)??0n)+decimalToScaled(quantity,4);
+ if(next>available)return false;
+ requested.set(itemId,next);
+ return true;
+}
