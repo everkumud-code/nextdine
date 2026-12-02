@@ -30,7 +30,11 @@ const receiptSchema=z.object({
  supplierInvoiceDate:isoCalendarDate,receivedDate:isoCalendarDate.optional(),
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),purchaseOrderItemId:uuid.optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
-}).strict();
+}).strict().superRefine((value,ctx)=>{
+ if(value.receivedDate && !isCalendarDateOnOrAfter(value.receivedDate,value.supplierInvoiceDate)){
+  ctx.addIssue({code:z.ZodIssueCode.custom,path:['receivedDate'],message:'Received date cannot be earlier than the supplier invoice date'});
+ }
+});
 const supplierReturnSchema=z.object({
  vendorId:uuid,creditNoteNumber:z.string().trim().min(1).max(80),
  returnDate:isoCalendarDate.optional(),
