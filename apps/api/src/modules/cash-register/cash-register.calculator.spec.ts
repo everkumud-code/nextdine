@@ -20,5 +20,7 @@ test('cash-out above available drawer cash is rejected',()=>{
 
 test('invalid precision and negative cash values are rejected',()=>{
   assert.throws(()=>calculateExpectedCash({openingFloat:'10.001',cashSales:'0',cashIn:'0',cashOut:'0'}),/at most two decimal places/);
+  assert.throws(()=>calculateExpectedCash({openingFloat:10.001,cashSales:0,cashIn:0,cashOut:0}),/at most two decimal places/);
+  assert.equal(calculateExpectedCash({openingFloat:0.29,cashSales:0.01,cashIn:0,cashOut:0}),'0.30');
   assert.throws(()=>calculateExpectedCash({openingFloat:'-1.00',cashSales:'0',cashIn:'0',cashOut:'0'}),/non-negative/);
 });
