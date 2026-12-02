@@ -62,3 +62,33 @@ test('supplier return quantity guard keeps separate receipt lines independent an
  assert.equal(requested.get('receipt-line-a'),10000n);
  assert.equal(requested.get('receipt-line-b'),10000n);
 });
+
+test('purchase tax calculation handles zero tax and the maximum supported rate',()=>{
+ const zero=calculatePurchaseLineAmounts('3.0000','19.99','0.000');
+ assert.equal(zero.tax,'0.00');
+ assert.equal(zero.total,'59.97');
+ const max=calculatePurchaseLineAmounts('1','100','100.000');
+ assert.equal(max.tax,'100.00');
+ assert.equal(max.total,'200.00');
+});
+
+test('purchase calculator rejects negative, signed, blank and exponent-form decimals',()=>{
+ for(const value of ['-1','+1','',' 1','1e2']){
+  assert.throws(()=>decimalToScaled(value,4),/Invalid decimal/);
+ }
+ assert.throws(()=>calculatePurchaseLineAmounts(1,-0.01,5),/Invalid purchase/);
+});
+
+test('purchase replay comparison treats absent and null optional links equivalently',()=>{
+ const absent={productId:'item-1',quantity:'1.0000',unitCost:'2.50',taxRate:'5.000'};
+ const explicitNull={...absent,variantId:null,purchaseOrderItemId:null};
+ assert.equal(samePurchaseReplayLines([absent],[explicitNull]),true);
+ assert.equal(samePurchaseReplayLines([absent],[{...absent,quantity:'1.0001'}]),false);
+});
+
+test('supplier return replay detects receipt-item identity changes',()=>{
+ assert.equal(sameSupplierReturnReplayLines(
+  [{purchaseReceiptItemId:'receipt-a',quantity:'1.0000'}],
+  [{purchaseReceiptItemId:'receipt-b',quantity:'1.0000'}],
+ ),false);
+});
