@@ -13,7 +13,7 @@ const button={padding:'9px 12px',border:0,borderRadius:8,background:'#1f5139',co
 const money=(v:string|number)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(Number(v||0));
 export default function PurchaseOrdersPage(){
  const [outlets,setOutlets]=useState<Outlet[]>([]),[vendors,setVendors]=useState<Vendor[]>([]),[products,setProducts]=useState<Product[]>([]),[orders,setOrders]=useState<PO[]>([]);
- const [outletId,setOutletId]=useState(''),[vendorId,setVendorId]=useState(''),[orderDate,setOrderDate]=useState(new Date().toISOString().slice(0,10)),[expectedDate,setExpectedDate]=useState(''),[notes,setNotes]=useState('');
+ const [outletId,setOutletId]=useState(''),[vendorId,setVendorId]=useState(''),[orderDate,setOrderDate]=useState((()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;})()),[expectedDate,setExpectedDate]=useState(''),[notes,setNotes]=useState('');
  const [lines,setLines]=useState<Line[]>([{productId:'',quantity:'1',unitCost:'0',taxRate:'5'}]);
  const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState(''),[signedOut,setSignedOut]=useState(false);
  const load=useCallback(async(id:string)=>{if(!id)return;const r=await api.get<{purchaseOrders:PO[]}>(`/purchases/${id}/orders`);setOrders(r.purchaseOrders);},[]);
