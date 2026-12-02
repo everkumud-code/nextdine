@@ -30,3 +30,8 @@ test('sub-unit arithmetic avoids floating-point drift',()=>{
 test('purchase receipt movement increases outlet stock',()=>{
   assert.deepEqual(calculateStockMovement('3.0000',4.5,'purchase_in',3),{quantityDelta:'4.5000',quantityAfter:'7.5000'});
 });
+
+test('supplier return movement depletes stock and rejects excess quantity',()=>{
+  assert.deepEqual(calculateStockMovement('7.5000',2.25,'return_out',3),{quantityDelta:'-2.2500',quantityAfter:'5.2500'});
+  assert.throws(()=>calculateStockMovement('1.0000',1.0001,'return_out',4),/Insufficient stock/);
+});
