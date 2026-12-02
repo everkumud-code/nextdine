@@ -94,9 +94,9 @@ export class PurchasesService{
    await this.permission(c,p,'purchases.receive.outlet');await this.outletAccess(c,p,outletId);
    const outlet=await c.query("SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,outletId]);
    if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
-   const replay=await c.query('SELECT id,receipt_number,vendor_id,supplier_invoice_number,grand_total FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   const replay=await c.query('SELECT id,receipt_number,vendor_id,supplier_invoice_number,supplier_invoice_date,received_date,notes,grand_total FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
    if(replay.rowCount){
-    const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber||!(await this.receiptReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase receipt request');
+    const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber||String(old.supplier_invoice_date).slice(0,10)!==i.supplierInvoiceDate||String(old.received_date).slice(0,10)!==i.receivedDate||(old.notes??'')!==(i.notes??'')||!(await this.receiptReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase receipt request');
     return {receipt:old,replayed:true};
    }
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
@@ -210,8 +210,8 @@ export class PurchasesService{
    const replay=await c.query('SELECT id,po_number,status,grand_total FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
    if(replay.rowCount)return {purchaseOrder:replay.rows[0],replayed:true};
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':purchase-order']);
-   const lockedReplay=await c.query('SELECT id,po_number,status,grand_total,vendor_id,order_date,expected_date FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
-   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||String(old.order_date).slice(0,10)!==i.orderDate||String(old.expected_date??'').slice(0,10)!==String(i.expectedDate??'')||!(await this.purchaseOrderReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase order request');return {purchaseOrder:old,replayed:true};}
+   const lockedReplay=await c.query('SELECT id,po_number,status,grand_total,vendor_id,order_date,expected_date,notes FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||String(old.order_date).slice(0,10)!==i.orderDate||String(old.expected_date??'').slice(0,10)!==String(i.expectedDate??'')||(old.notes??'')!==(i.notes??'')||!(await this.purchaseOrderReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different purchase order request');return {purchaseOrder:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(po_number),0)+1 next_number FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:any[]=[];let sub=0n,tax=0n;
    for(const line of i.items){
