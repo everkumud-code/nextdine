@@ -16,7 +16,7 @@ const field={width:'100%',padding:'10px 11px',border:'1px solid #dfe8df',borderR
 const btn={border:0,borderRadius:9,background:'#1f5139',color:'#fff',padding:'11px 14px',fontWeight:700,fontSize:12,display:'inline-flex',alignItems:'center',justifyContent:'center',gap:7,cursor:'pointer'} as const;
 const panel={background:'#fff',border:'1px solid #e5ebe5',borderRadius:15,padding:17} as const;
 const money=(v:number|string)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v||0));
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export default function PurchasesPage(){
  const [outlets,setOutlets]=useState<Outlet[]>([]);const [outletId,setOutletId]=useState('');
  const [products,setProducts]=useState<Product[]>([]);const [vendors,setVendors]=useState<Vendor[]>([]);const [approvedPOLines,setApprovedPOLines]=useState<POLine[]>([]);const [receipts,setReceipts]=useState<ReceiptRow[]>([]);const [selectedVendor,setSelectedVendor]=useState('');const [ledger,setLedger]=useState<LedgerEntry[]>([]);const [ledgerBalance,setLedgerBalance]=useState('0');
