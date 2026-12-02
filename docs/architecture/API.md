@@ -66,6 +66,7 @@ Tenant selection may be requested by the client only among memberships already a
 - POST /purchases/:outletId/orders/:orderId/submit — submit a non-empty draft/rejected PO for approval.
 - POST /purchases/:outletId/orders/:orderId/approve — approve a submitted PO under the tenant approval permission.
 - POST /purchases/:outletId/orders/:orderId/reject — reject a submitted PO with a reason; transitions are audited and status changes are database-guarded.
+- POST /purchases/:outletId/orders/:orderId/cancel — cancel a draft, submitted or rejected PO; action is permission-checked and audited.
 - GET /purchases/:outletId/receipts — outlet-scoped GRN history.
 - POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable.
 - POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.
