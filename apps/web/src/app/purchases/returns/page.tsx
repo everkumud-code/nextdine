@@ -12,7 +12,7 @@ type ReturnRow={id:string;return_number:string;credit_note_number:string;return_
 const field={width:'100%',padding:'10px 11px',border:'1px solid #dfe8df',borderRadius:9,background:'#fff',fontSize:12,color:'#203027'} as const;
 const btn={border:0,borderRadius:9,background:'#1f5139',color:'#fff',padding:'11px 14px',fontWeight:700,fontSize:12,display:'inline-flex',alignItems:'center',justifyContent:'center',gap:7,cursor:'pointer'} as const;
 const money=(v:number|string)=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(Number(v||0));
-const today=()=>new Date().toISOString().slice(0,10);
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;};
 export default function SupplierReturnsPage(){
  const [outlets,setOutlets]=useState<Outlet[]>([]);const [vendors,setVendors]=useState<Vendor[]>([]);const [outletId,setOutletId]=useState('');const [vendorId,setVendorId]=useState('');
  const [items,setItems]=useState<Returnable[]>([]);const [returns,setReturns]=useState<ReturnRow[]>([]);
