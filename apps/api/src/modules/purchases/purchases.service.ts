@@ -295,13 +295,19 @@ export class PurchasesService{
    return {items:r.rows.filter((x:any)=>Number(x.returnable_quantity)>0)};
   });
  }
+ private async supplierReturnReplayMatches(c:PoolClient,tenantId:string,returnId:string,items:ReturnItem[]){
+  const rows=await c.query('SELECT purchase_receipt_item_id,quantity FROM vendor_return_items WHERE tenant_id=$1 AND return_id=$2 ORDER BY line_number',[tenantId,returnId]);
+  const key=(x:ReturnItem)=>[x.purchaseReceiptItemId,scaled(x.quantity,4).toString()].join('|');
+  const requested=items.map(key).sort(),saved=rows.rows.map((r:any)=>key({purchaseReceiptItemId:r.purchase_receipt_item_id,quantity:Number(r.quantity)})).sort();
+  return requested.length===saved.length&&requested.every((value,index)=>value===saved[index]);
+ }
  async returnGoods(p:AccessClaims,outletId:string,i:ReturnInput){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
    await this.permission(c,p,'purchases.return.outlet');await this.outletAccess(c,p,outletId);
    const outlet=await c.query("SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,outletId]);
    if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
-   const replay=await c.query('SELECT id,return_number,vendor_id,credit_note_number,grand_total FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
-   if(replay.rowCount){const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.credit_note_number!==i.creditNoteNumber)throw new ConflictException('Idempotency key was already used for another supplier return');return {return:old,replayed:true};}
+   const replay=await c.query('SELECT id,return_number,vendor_id,credit_note_number,return_date,notes,grand_total FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(replay.rowCount){const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.credit_note_number!==i.creditNoteNumber||String(old.return_date).slice(0,10)!==i.returnDate||(old.notes??'')!==(i.notes??'')||!(await this.supplierReturnReplayMatches(c,p.tenantId,old.id,i.items)))throw new ConflictException('Idempotency key was already used for a different supplier return request');return {return:old,replayed:true};}
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
    if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':supplier-return']);
