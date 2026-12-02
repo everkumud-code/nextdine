@@ -10,7 +10,8 @@ type Product={id:string;name:string;sku:string|null;is_inventory_tracked:boolean
 type Vendor={id:string;name:string;legal_name:string|null;gstin:string|null;phone:string|null;email:string|null;payment_terms_days:number;outstanding:string|number;is_active:boolean};
 type LedgerEntry={id:string;entry_type:string;reference_type:string;debit_amount:string|number;credit_amount:string|number;description:string;created_at:string;running_balance:string|number};
 type ReceiptRow={id:string;receipt_number:string; supplier_invoice_number:string;supplier_invoice_date:string;received_date:string;status:string;subtotal:string|number;tax_total:string|number;grand_total:string|number;vendor_name:string;item_count:number};
-type POLine={purchase_order_id:string;po_number:string|number;purchase_order_item_id:string;product_id:string;variant_id:string|null;product_name:string;sku:string|null;ordered_quantity:string|number;unit_cost:string|number;tax_rate:string|number;remaining_quantity:string|number};\ntype Line={productId:string;quantity:string;unitCost:string;taxRate:string;purchaseOrderItemId?:string};
+type POLine={purchase_order_id:string;po_number:string|number;purchase_order_item_id:string;product_id:string;variant_id:string|null;product_name:string;sku:string|null;ordered_quantity:string|number;unit_cost:string|number;tax_rate:string|number;remaining_quantity:string|number};
+type Line={productId:string;quantity:string;unitCost:string;taxRate:string;purchaseOrderItemId?:string};
 const field={width:'100%',padding:'10px 11px',border:'1px solid #dfe8df',borderRadius:9,background:'#fff',fontSize:12,color:'#203027'} as const;
 const btn={border:0,borderRadius:9,background:'#1f5139',color:'#fff',padding:'11px 14px',fontWeight:700,fontSize:12,display:'inline-flex',alignItems:'center',justifyContent:'center',gap:7,cursor:'pointer'} as const;
 const panel={background:'#fff',border:'1px solid #e5ebe5',borderRadius:15,padding:17} as const;
