@@ -48,7 +48,7 @@ CREATE TABLE vendor_return_items (
 );
 CREATE INDEX idx_vendor_returns_outlet_date ON vendor_returns(tenant_id,outlet_id,return_date DESC);
 CREATE INDEX idx_vendor_return_items_receipt_item ON vendor_return_items(tenant_id,purchase_receipt_item_id);
-CREATE FUNCTION prevent_vendor_return_mutation() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION prevent_vendor_return_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP='INSERT' THEN
     IF NEW.status='posted' THEN RAISE EXCEPTION 'Supplier return must be posted only after its lines and ledger are recorded'; END IF;
@@ -59,10 +59,10 @@ BEGIN
   END IF;
   IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER trg_vendor_return_immutable BEFORE INSERT OR UPDATE OR DELETE ON vendor_returns
 FOR EACH ROW EXECUTE FUNCTION prevent_vendor_return_mutation();
-CREATE FUNCTION prevent_vendor_return_item_mutation() RETURNS trigger LANGUAGE plpgsql AS $
+CREATE FUNCTION prevent_vendor_return_item_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE parent_id uuid; parent_tenant uuid;
 BEGIN
   IF TG_OP='INSERT' THEN parent_id:=NEW.return_id; parent_tenant:=NEW.tenant_id;
@@ -72,7 +72,7 @@ BEGIN
   END IF;
   IF TG_OP='DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
-END $;
+END $$;
 CREATE TRIGGER trg_vendor_return_item_immutable BEFORE INSERT OR UPDATE OR DELETE ON vendor_return_items
 FOR EACH ROW EXECUTE FUNCTION prevent_vendor_return_item_mutation();
 ALTER TABLE vendor_returns ENABLE ROW LEVEL SECURITY;
