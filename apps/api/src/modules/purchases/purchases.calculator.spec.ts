@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculatePurchaseLineAmounts,decimalToScaled,formatPaise,samePurchaseReplayLines,sameSupplierReturnReplayLines } from './purchases.calculator';
+import { calculatePurchaseLineAmounts,decimalToScaled,formatPaise,samePurchaseReplayLines,sameSupplierReturnReplayLines,addRequestedQuantityWithinAvailable } from './purchases.calculator';
 
 test('purchase line calculates taxable value and GST in integer paise',()=>{
  const line=calculatePurchaseLineAmounts(2.5,100,5);
@@ -44,4 +44,12 @@ test('supplier return replay comparison is order independent and quantity-sensit
  const a=[first,second];
  assert.equal(sameSupplierReturnReplayLines(a,[second,first]),true);
  assert.equal(sameSupplierReturnReplayLines(a,[{...first,quantity:1.5},second]),false);
+});
+
+test('supplier return cumulative quantity guard rejects duplicate lines above available quantity',()=>{
+ const requested=new Map<string,bigint>();
+ assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-1',1.25,20000n),true);
+ assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-1',0.75,20000n),true);
+ assert.equal(addRequestedQuantityWithinAvailable(requested,'receipt-line-1',0.01,20000n),false);
+ assert.equal(requested.get('receipt-line-1'),20000n);
 });
