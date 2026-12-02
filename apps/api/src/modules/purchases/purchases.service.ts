@@ -107,7 +107,8 @@ export class PurchasesService{
      const received=await c.query(`SELECT COALESCE(SUM(ri.quantity),0)::numeric(14,4) AS quantity
       FROM purchase_receipt_items ri JOIN purchase_receipts r ON r.tenant_id=ri.tenant_id AND r.id=ri.receipt_id
       WHERE ri.tenant_id=$1 AND ri.purchase_order_item_id=$2 AND r.status='received'`,[p.tenantId,item.purchaseOrderItemId]);
-     if(scaled(received.rows[0].quantity,4)+scaled(item.quantity,4)>scaled(line.quantity,4))throw new ConflictException('GRN quantity exceeds the remaining approved purchase order quantity');
+     const requestedForLine=i.items.filter(receiptItem=>receiptItem.purchaseOrderItemId===item.purchaseOrderItemId).reduce((total,receiptItem)=>total+scaled(receiptItem.quantity,4),0n);
+     if(scaled(received.rows[0].quantity,4)+requestedForLine>scaled(line.quantity,4))throw new ConflictException('GRN quantity exceeds the remaining approved purchase order quantity');
     }
     const product=await c.query(`SELECT p.id,p.name,p.sku,p.base_unit_id,p.is_inventory_tracked,p.is_active,u.precision_scale
       FROM products p LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=p.base_unit_id
