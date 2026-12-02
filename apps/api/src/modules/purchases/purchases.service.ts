@@ -166,6 +166,21 @@ export class PurchasesService{
    return {purchaseOrders:r.rows};
   });
  }
+ async listReceivablePurchaseOrderLines(p:AccessClaims,outletId:string,vendorId:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
+   const r=await c.query(`SELECT po.id AS purchase_order_id,po.po_number,i.id AS purchase_order_item_id,
+    i.product_id,i.variant_id,i.product_name,i.sku,i.quantity AS ordered_quantity,i.unit_cost,i.tax_rate,
+    COALESCE(SUM(ri.quantity),0)::numeric(14,4) AS received_quantity,
+    (i.quantity-COALESCE(SUM(ri.quantity),0))::numeric(14,4) AS remaining_quantity
+    FROM purchase_orders po JOIN purchase_order_items i ON i.tenant_id=po.tenant_id AND i.purchase_order_id=po.id
+    LEFT JOIN purchase_receipt_items ri ON ri.tenant_id=i.tenant_id AND ri.purchase_order_item_id=i.id
+    LEFT JOIN purchase_receipts grn ON grn.tenant_id=ri.tenant_id AND grn.id=ri.receipt_id AND grn.status='received'
+    WHERE po.tenant_id=$1 AND po.outlet_id=$2 AND po.vendor_id=$3 AND po.status='approved'
+    GROUP BY po.id,i.id ORDER BY po.po_number,i.line_number`,[p.tenantId,outletId,vendorId]);
+   return {items:r.rows.filter((x:any)=>Number(x.remaining_quantity)>0)};
+  });
+ }
  async createPurchaseOrder(p:AccessClaims,outletId:string,i:any){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
    await this.permission(c,p,'purchases.order.create.outlet');await this.outletAccess(c,p,outletId);
