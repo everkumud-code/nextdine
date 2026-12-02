@@ -12,7 +12,11 @@ const purchaseOrderSchema=z.object({
  vendorId:uuid,orderDate:isoCalendarDate,expectedDate:isoCalendarDate.nullable().optional(),
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
-}).strict();
+}).strict().superRefine((value,ctx)=>{
+ if(value.expectedDate && value.expectedDate < value.orderDate){
+  ctx.addIssue({code:z.ZodIssueCode.custom,path:['expectedDate'],message:'Expected date cannot be earlier than the order date'});
+ }
+});
 const vendorSchema=z.object({
  name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(180).nullable().optional(),
  gstin:z.string().trim().toUpperCase().regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/).nullable().optional(),
