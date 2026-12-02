@@ -200,8 +200,12 @@ export class PurchasesService{
    let subtotal=0n,taxTotal=0n;
    for(const item of i.items){
     const source=await c.query(`SELECT i.id,i.receipt_id,i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.unit_cost,i.tax_rate,
-      r.vendor_id,r.outlet_id,r.status
+      r.vendor_id,r.outlet_id,r.status,COALESCE(vu.precision_scale,bu.precision_scale,4) AS precision
       FROM purchase_receipt_items i JOIN purchase_receipts r ON r.tenant_id=i.tenant_id AND r.id=i.receipt_id
+      JOIN products p ON p.tenant_id=i.tenant_id AND p.id=i.product_id
+      LEFT JOIN units bu ON bu.tenant_id=p.tenant_id AND bu.id=p.base_unit_id
+      LEFT JOIN product_variants v ON v.tenant_id=i.tenant_id AND v.product_id=i.product_id AND v.id=i.variant_id
+      LEFT JOIN units vu ON vu.tenant_id=v.tenant_id AND vu.id=v.pack_unit_id
       WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF i`,[p.tenantId,item.purchaseReceiptItemId]);
     if(!source.rowCount)throw new NotFoundException('Original purchase receipt line not found');
     const row=source.rows[0];
@@ -228,7 +232,7 @@ export class PurchasesService{
     const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,[p.tenantId,outletId,src.product_id,src.variant_id]);
     if(!balance.rowCount)throw new ConflictException('No stock balance exists for returned product '+src.product_name);
     let calc:{quantityDelta:string;quantityAfter:string};
-    try{calc=calculateStockMovement(balance.rows[0].quantity_on_hand,item.quantity,'return_out',4);}
+    try{calc=calculateStockMovement(balance.rows[0].quantity_on_hand,item.quantity,'return_out',Math.min(Number(src.precision??4),4));}
     catch(error){if(error instanceof RangeError)throw new ConflictException(error.message);throw error;}
     await c.query(`INSERT INTO inventory_movements(tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,unit_cost,reason,reference,idempotency_key,recorded_by)
      VALUES($1,$2,$3,$4,'return_out',$5,$6,$7,'Supplier return',$8,$9,$10)`,
