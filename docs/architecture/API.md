@@ -59,7 +59,15 @@ Tenant selection may be requested by the client only among memberships already a
 - Cancelling an order or its kitchen ticket restores the sold tracked quantities through compensating `return_in` movements in the same transaction as the status change.
 - Inventory stock balances and movement ledger are tenant RLS protected. Ledger rows are append-only; corrections require compensating movements. Only products marked inventory-tracked with a base unit can receive stock movements. POS sales post `sale` movements, supplier GRNs post `purchase_in`, and order cancellations post compensating `return_in` movements.
 - Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
-- GET /vendors and POST /vendors — tenant-scoped supplier master and opening payable/advance entries.\n- GET /vendors/:vendorId/ledger — immutable supplier statement with running payable balance.\n- GET /purchases/:outletId/receipts — outlet-scoped GRN history.\n- POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable.\n- POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.\n- GET /health — API liveness.
+- GET /vendors and POST /vendors — tenant-scoped supplier master and opening payable/advance entries.
+- GET /vendors/:vendorId/ledger — immutable supplier statement with running payable balance.
+- GET /purchases/:outletId/receipts — outlet-scoped GRN history.
+- POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable.
+- POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.
+- GET /purchases/:outletId/returns — outlet-scoped supplier debit-note history.
+- GET /purchases/:outletId/returnable-items/:vendorId — received supplier lines with remaining returnable quantities.
+- POST /purchases/:outletId/returns — idempotent supplier return; validates against original GRN quantities, decreases stock and debits the supplier ledger in one transaction.
+- GET /health — API liveness.
 
 ## Planned API domains
 /platform/tenants, /platform/plans, /organizations, /brands, /users, /roles, /permissions, /outlets, /tables, /orders, /pos, /payments, /refunds, /kitchens, /kots, /delivery, /riders, /inventory, /recipes, /customers, /loyalty, /expenses, /reports, /integrations, /webhooks, /notifications.
