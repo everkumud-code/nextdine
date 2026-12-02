@@ -27,7 +27,7 @@ export class PurchasesService{
   if(!r.rowCount)throw new ForbiddenException('Membership is not assigned to this outlet');
  }
  private sameReceiptItems(a:ReceiptItem[],b:ReceiptItem[]){
-  const key=(x:ReceiptItem)=>[x.productId,x.variantId??'',x.purchaseOrderItemId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,2).toString(),scaled(x.taxRate,2).toString()].join('|');
+  const key=(x:ReceiptItem)=>[x.productId,x.variantId??'',x.purchaseOrderItemId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,4).toString(),scaled(x.taxRate,3).toString()].join('|');
   const left=a.map(key).sort(),right=b.map(key).sort();
   return left.length===right.length&&left.every((value,index)=>value===right[index]);
  }
@@ -197,7 +197,7 @@ export class PurchasesService{
  }
  private async purchaseOrderReplayMatches(c:PoolClient,tenantId:string,orderId:string,items:any[]){
   const rows=await c.query('SELECT product_id,variant_id,quantity,unit_cost,tax_rate FROM purchase_order_items WHERE tenant_id=$1 AND purchase_order_id=$2 ORDER BY line_number',[tenantId,orderId]);
-  const key=(x:any)=>[x.productId,x.variantId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,2).toString(),scaled(x.taxRate,2).toString()].join('|');
+  const key=(x:any)=>[x.productId,x.variantId??'',scaled(x.quantity,4).toString(),scaled(x.unitCost,4).toString(),scaled(x.taxRate,3).toString()].join('|');
   const requested=items.map(key).sort();
   const saved=rows.rows.map((r:any)=>key({productId:r.product_id,variantId:r.variant_id,quantity:Number(r.quantity),unitCost:Number(r.unit_cost),taxRate:Number(r.tax_rate)})).sort();
   return requested.length===saved.length&&requested.every((value,index)=>value===saved[index]);
