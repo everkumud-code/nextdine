@@ -30,3 +30,16 @@ test('cash variance is exact for overages and shortages',()=>{
   assert.equal(calculateCashVariance('99.90','100.00'),'0.10');
   assert.equal(calculateCashVariance('100.00','100.00'),'0.00');
 });
+
+test('cash-out validation rejects malformed and over-precision amounts',()=>{
+  assert.throws(()=>assertCashAvailable('100.00','100.001'),/at most two decimal places/);
+  assert.throws(()=>assertCashAvailable('100.001','10.00'),/at most two decimal places/);
+  assert.throws(()=>assertCashAvailable('100.00','-0.01'),/non-negative/);
+  assert.throws(()=>assertCashAvailable('100.00','NaN'),/non-negative/);
+});
+
+test('cash variance rejects invalid precision and preserves large exact paise values',()=>{
+  assert.throws(()=>calculateCashVariance('10.001','10.00'),/at most two decimal places/);
+  assert.throws(()=>calculateCashVariance('10.00','10.001'),/at most two decimal places/);
+  assert.equal(calculateCashVariance('90071992547409.91','90071992547409.92'),'0.01');
+});
