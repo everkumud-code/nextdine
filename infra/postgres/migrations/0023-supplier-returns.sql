@@ -7,7 +7,7 @@ CREATE TABLE vendor_returns (
   return_number bigint NOT NULL,
   credit_note_number text NOT NULL,
   return_date date NOT NULL DEFAULT CURRENT_DATE,
-  status text NOT NULL DEFAULT 'posted' CHECK (status IN ('posted')),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','posted')),
   subtotal numeric(14,2) NOT NULL CHECK (subtotal >= 0),
   tax_total numeric(14,2) NOT NULL CHECK (tax_total >= 0),
   grand_total numeric(14,2) NOT NULL CHECK (grand_total >= 0),
@@ -48,17 +48,32 @@ CREATE TABLE vendor_return_items (
 );
 CREATE INDEX idx_vendor_returns_outlet_date ON vendor_returns(tenant_id,outlet_id,return_date DESC);
 CREATE INDEX idx_vendor_return_items_receipt_item ON vendor_return_items(tenant_id,purchase_receipt_item_id);
-CREATE FUNCTION prevent_vendor_return_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION prevent_vendor_return_mutation() RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
-  RAISE EXCEPTION 'Posted supplier returns are immutable; post a compensating document';
-END $$;
-CREATE TRIGGER trg_vendor_return_immutable BEFORE UPDATE OR DELETE ON vendor_returns
+  IF TG_OP='INSERT' THEN
+    IF NEW.status='posted' THEN RAISE EXCEPTION 'Supplier return must be posted only after its lines and ledger are recorded'; END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status='posted' THEN
+    RAISE EXCEPTION 'Posted supplier returns are immutable; post a compensating document';
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $;
+CREATE TRIGGER trg_vendor_return_immutable BEFORE INSERT OR UPDATE OR DELETE ON vendor_returns
 FOR EACH ROW EXECUTE FUNCTION prevent_vendor_return_mutation();
-CREATE FUNCTION prevent_vendor_return_item_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION prevent_vendor_return_item_mutation() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE parent_id uuid; parent_tenant uuid;
 BEGIN
-  RAISE EXCEPTION 'Posted supplier return lines are immutable';
-END $$;
-CREATE TRIGGER trg_vendor_return_item_immutable BEFORE UPDATE OR DELETE ON vendor_return_items
+  IF TG_OP='INSERT' THEN parent_id:=NEW.return_id; parent_tenant:=NEW.tenant_id;
+  ELSE parent_id:=OLD.return_id; parent_tenant:=OLD.tenant_id; END IF;
+  IF EXISTS (SELECT 1 FROM vendor_returns WHERE tenant_id=parent_tenant AND id=parent_id AND status='posted') THEN
+    RAISE EXCEPTION 'Posted supplier return lines are immutable';
+  END IF;
+  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END $;
+CREATE TRIGGER trg_vendor_return_item_immutable BEFORE INSERT OR UPDATE OR DELETE ON vendor_return_items
 FOR EACH ROW EXECUTE FUNCTION prevent_vendor_return_item_mutation();
 ALTER TABLE vendor_returns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE vendor_returns FORCE ROW LEVEL SECURITY;
