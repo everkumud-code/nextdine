@@ -8,7 +8,7 @@ import { calculateStockMovement } from '../inventory/inventory.calculator';
 import { calculatePurchaseLineAmounts as lineAmounts, decimalToScaled as scaled, formatPaise as money } from './purchases.calculator';
 
 type VendorInput={name:string;legalName?:string|null;gstin?:string|null;phone?:string|null;email?:string|null;contactPerson?:string|null;paymentTermsDays:number;openingBalance:number;openingBalanceType:'payable'|'advance'};
-type ReceiptItem={productId:string;variantId?:string|null;quantity:number;unitCost:number;taxRate:number};
+type ReceiptItem={productId:string;variantId?:string|null;purchaseOrderItemId?:string;quantity:number;unitCost:number;taxRate:number};
 type ReceiptInput={vendorId:string;supplierInvoiceNumber:string;supplierInvoiceDate:string;receivedDate:string;notes?:string;items:ReceiptItem[];idempotencyKey:string};
 type PaymentInput={vendorId:string;paymentDate:string;method:'cash'|'upi'|'card'|'bank_transfer'|'cheque'|'other';amount:number;reference?:string;notes?:string;idempotencyKey:string};
 type ReturnItem={purchaseReceiptItemId:string;quantity:number};
@@ -96,6 +96,19 @@ export class PurchasesService{
    const prepared:{item:ReceiptItem;productName:string;sku:string|null;precision:number;amounts:ReturnType<typeof lineAmounts>}[]=[];
    let subtotal=0n,taxTotal=0n;
    for(const item of i.items){
+    if(item.purchaseOrderItemId){
+     const poLine=await c.query(`SELECT i.id,i.product_id,i.variant_id,i.quantity,po.status,po.vendor_id,po.outlet_id
+      FROM purchase_order_items i JOIN purchase_orders po ON po.tenant_id=i.tenant_id AND po.id=i.purchase_order_id
+      WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF po,i`,[p.tenantId,item.purchaseOrderItemId]);
+     if(!poLine.rowCount)throw new NotFoundException('Purchase order line not found');
+     const line=poLine.rows[0];
+     if(line.status!=='approved'||line.vendor_id!==i.vendorId||line.outlet_id!==outletId)throw new BadRequestException('GRN must reference an approved purchase order for the same vendor and outlet');
+     if(line.product_id!==item.productId||line.variant_id!==(item.variantId??null))throw new BadRequestException('GRN product and variant must match the purchase order line');
+     const received=await c.query(`SELECT COALESCE(SUM(ri.quantity),0)::numeric(14,4) AS quantity
+      FROM purchase_receipt_items ri JOIN purchase_receipts r ON r.tenant_id=ri.tenant_id AND r.id=ri.receipt_id
+      WHERE ri.tenant_id=$1 AND ri.purchase_order_item_id=$2 AND r.status='received'`,[p.tenantId,item.purchaseOrderItemId]);
+     if(scaled(received.rows[0].quantity,4)+scaled(item.quantity,4)>scaled(line.quantity,4))throw new ConflictException('GRN quantity exceeds the remaining approved purchase order quantity');
+    }
     const product=await c.query(`SELECT p.id,p.name,p.sku,p.base_unit_id,p.is_inventory_tracked,p.is_active,u.precision_scale
       FROM products p LEFT JOIN units u ON u.tenant_id=p.tenant_id AND u.id=p.base_unit_id
       WHERE p.tenant_id=$1 AND p.id=$2 FOR SHARE OF p`,[p.tenantId,item.productId]);
@@ -121,9 +134,9 @@ export class PurchasesService{
    catch(error){if((error as {code?:string}).code==='23505')throw new ConflictException('Supplier invoice number or receipt key already exists');throw error;}
    for(let index=0;index<prepared.length;index++){
     const row=prepared[index];if(!row)throw new BadRequestException('Invalid purchase receipt line');const item=row.item;
-    await c.query(`INSERT INTO purchase_receipt_items(tenant_id,receipt_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
-     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-     [p.tenantId,receiptId,index+1,item.productId,item.variantId??null,row.productName,row.sku,item.quantity,item.unitCost,item.taxRate,row.amounts.taxable,row.amounts.tax,row.amounts.total]);
+    await c.query(`INSERT INTO purchase_receipt_items(tenant_id,receipt_id,line_number,purchase_order_item_id,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+     [p.tenantId,receiptId,index+1,item.purchaseOrderItemId??null,item.productId,item.variantId??null,row.productName,row.sku,item.quantity,item.unitCost,item.taxRate,row.amounts.taxable,row.amounts.tax,row.amounts.total]);
     await c.query(`INSERT INTO inventory_stock_balances(tenant_id,outlet_id,product_id,variant_id,quantity_on_hand) VALUES($1,$2,$3,$4,0)
      ON CONFLICT (tenant_id,outlet_id,product_id,variant_id) DO NOTHING`,[p.tenantId,outletId,item.productId,item.variantId??null]);
     const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,[p.tenantId,outletId,item.productId,item.variantId??null]);
