@@ -258,8 +258,8 @@ export class PurchasesService{
    await this.permission(c,p,'vendors.pay.outlet');await this.outletAccess(c,p,outletId);
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true',[p.tenantId,i.vendorId]);
    if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
-   const duplicate=await c.query('SELECT id,payment_number,amount FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2 AND vendor_id=$3 AND idempotency_key=$4',[p.tenantId,outletId,i.vendorId,i.idempotencyKey]);
-   if(duplicate.rowCount){if(Number(duplicate.rows[0].amount)!==i.amount)throw new ConflictException('Idempotency key was used for a different payment');return {payment:duplicate.rows[0],replayed:true};}
+   const duplicate=await c.query('SELECT id,payment_number,amount,payment_date,method,reference,notes FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2 AND vendor_id=$3 AND idempotency_key=$4',[p.tenantId,outletId,i.vendorId,i.idempotencyKey]);
+   if(duplicate.rowCount){const old=duplicate.rows[0];if(scaled(Number(old.amount),2)!==scaled(i.amount,2)||String(old.payment_date).slice(0,10)!==i.paymentDate||old.method!==i.method||(old.reference??'')!==(i.reference??'')||(old.notes??'')!==(i.notes??''))throw new ConflictException('Idempotency key was used for a different payment request');return {payment:old,replayed:true};}
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':vendor-payment']);
    const seq=await c.query('SELECT COALESCE(MAX(payment_number),0)+1 AS next_number FROM vendor_payments WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const id=randomUUID(),amount=money(scaled(i.amount,2));
