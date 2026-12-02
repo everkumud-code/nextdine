@@ -61,6 +61,11 @@ Tenant selection may be requested by the client only among memberships already a
 - Order, order-item, kitchen-ticket and payment tables are tenant RLS protected.
 - GET /vendors and POST /vendors — tenant-scoped supplier master and opening payable/advance entries.
 - GET /vendors/:vendorId/ledger — immutable supplier statement with running payable balance.
+- GET /purchases/:outletId/orders — outlet-scoped purchase order list.
+- POST /purchases/:outletId/orders — idempotently create a draft PO with validated product lines and server-calculated tax totals.
+- POST /purchases/:outletId/orders/:orderId/submit — submit a non-empty draft/rejected PO for approval.
+- POST /purchases/:outletId/orders/:orderId/approve — approve a submitted PO under the tenant approval permission.
+- POST /purchases/:outletId/orders/:orderId/reject — reject a submitted PO with a reason; transitions are audited and status changes are database-guarded.
 - GET /purchases/:outletId/receipts — outlet-scoped GRN history.
 - POST /purchases/:outletId/receipts — idempotent goods receipt; snapshots supplier invoice lines, updates tracked stock and credits vendor payable in one transaction before posting the receipt as immutable.
 - POST /purchases/:outletId/payments — idempotent supplier payment with corresponding debit entry in the vendor ledger.
