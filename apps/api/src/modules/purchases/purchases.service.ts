@@ -171,8 +171,8 @@ export class PurchasesService{
    await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
    const r=await c.query(`SELECT po.id AS purchase_order_id,po.po_number,i.id AS purchase_order_item_id,
     i.product_id,i.variant_id,i.product_name,i.sku,i.quantity AS ordered_quantity,i.unit_cost,i.tax_rate,
-    COALESCE(SUM(ri.quantity),0)::numeric(14,4) AS received_quantity,
-    (i.quantity-COALESCE(SUM(ri.quantity),0))::numeric(14,4) AS remaining_quantity
+    COALESCE(SUM(ri.quantity) FILTER (WHERE grn.id IS NOT NULL),0)::numeric(14,4) AS received_quantity,
+    (i.quantity-COALESCE(SUM(ri.quantity) FILTER (WHERE grn.id IS NOT NULL),0))::numeric(14,4) AS remaining_quantity
     FROM purchase_orders po JOIN purchase_order_items i ON i.tenant_id=po.tenant_id AND i.purchase_order_id=po.id
     LEFT JOIN purchase_receipt_items ri ON ri.tenant_id=i.tenant_id AND ri.purchase_order_item_id=i.id
     LEFT JOIN purchase_receipts grn ON grn.tenant_id=ri.tenant_id AND grn.id=ri.receipt_id AND grn.status='received'
