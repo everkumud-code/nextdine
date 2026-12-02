@@ -92,6 +92,8 @@ export class PurchasesService{
    const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
    if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':purchase-receipt']);
+   const lockedReplay=await c.query('SELECT id,receipt_number,vendor_id,supplier_invoice_number,grand_total FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||old.supplier_invoice_number!==i.supplierInvoiceNumber)throw new ConflictException('Idempotency key was already used for another purchase receipt');return {receipt:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(receipt_number),0)+1 AS next_number FROM purchase_receipts WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:{item:ReceiptItem;productName:string;sku:string|null;precision:number;amounts:ReturnType<typeof lineAmounts>}[]=[];
    let subtotal=0n,taxTotal=0n;
@@ -191,6 +193,8 @@ export class PurchasesService{
    const replay=await c.query('SELECT id,po_number,status,grand_total FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
    if(replay.rowCount)return {purchaseOrder:replay.rows[0],replayed:true};
    await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':purchase-order']);
+   const lockedReplay=await c.query('SELECT id,po_number,status,grand_total,vendor_id,order_date,expected_date FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(lockedReplay.rowCount){const old=lockedReplay.rows[0];if(old.vendor_id!==i.vendorId||String(old.order_date).slice(0,10)!==i.orderDate||String(old.expected_date??'').slice(0,10)!==String(i.expectedDate??''))throw new ConflictException('Idempotency key was already used for a different purchase order');return {purchaseOrder:old,replayed:true};}
    const seq=await c.query('SELECT COALESCE(MAX(po_number),0)+1 next_number FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
    const prepared:any[]=[];let sub=0n,tax=0n;
    for(const line of i.items){
