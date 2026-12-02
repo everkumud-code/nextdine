@@ -143,6 +143,65 @@ export class PurchasesService{
    return {receipt:{id:receiptId,receiptNumber,vendorId:i.vendorId,subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(grandTotal),status:'received'},replayed:false};
   });
  }
+ async listPurchaseOrders(p:AccessClaims,outletId:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
+   const r=await c.query(`SELECT po.id,po.po_number,po.order_date,po.expected_date,po.status,po.subtotal,po.tax_total,po.grand_total,po.created_at,v.id vendor_id,v.name vendor_name,
+    (SELECT count(*)::int FROM purchase_order_items i WHERE i.tenant_id=po.tenant_id AND i.purchase_order_id=po.id) item_count
+    FROM purchase_orders po JOIN vendors v ON v.tenant_id=po.tenant_id AND v.id=po.vendor_id
+    WHERE po.tenant_id=$1 AND po.outlet_id=$2 ORDER BY po.order_date DESC,po.po_number DESC LIMIT 250`,[p.tenantId,outletId]);
+   return {purchaseOrders:r.rows};
+  });
+ }
+ async createPurchaseOrder(p:AccessClaims,outletId:string,i:any){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.order.create.outlet');await this.outletAccess(c,p,outletId);
+   const outlet=await c.query("SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,outletId]);if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
+   const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true',[p.tenantId,i.vendorId]);if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
+   const replay=await c.query('SELECT id,po_number,status,grand_total FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(replay.rowCount)return {purchaseOrder:replay.rows[0],replayed:true};
+   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':purchase-order']);
+   const seq=await c.query('SELECT COALESCE(MAX(po_number),0)+1 next_number FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
+   const prepared:any[]=[];let sub=0n,tax=0n;
+   for(const line of i.items){
+    const pr=await c.query(`SELECT p.id,p.name,p.sku,p.is_active,p.is_inventory_tracked FROM products p WHERE p.tenant_id=$1 AND p.id=$2`,[p.tenantId,line.productId]);
+    if(!pr.rowCount||!pr.rows[0].is_active||!pr.rows[0].is_inventory_tracked)throw new BadRequestException('Purchase order line must reference an active inventory-tracked product');
+    if(line.variantId){const vr=await c.query('SELECT id FROM product_variants WHERE tenant_id=$1 AND product_id=$2 AND id=$3 AND is_active=true',[p.tenantId,line.productId,line.variantId]);if(!vr.rowCount)throw new NotFoundException('Active product variant not found');}
+    const a=lineAmounts(line.quantity,line.unitCost,line.taxRate);sub+=a.taxablePaise;tax+=a.taxPaise;prepared.push({line,product:pr.rows[0],a});
+   }
+   const id=randomUUID(),number=String(seq.rows[0].next_number),grand=sub+tax;
+   await c.query(`INSERT INTO purchase_orders(id,tenant_id,outlet_id,vendor_id,po_number,order_date,expected_date,status,subtotal,tax_total,grand_total,notes,created_by,idempotency_key)
+    VALUES($1,$2,$3,$4,$5,$6,$7,'draft',$8,$9,$10,$11,$12,$13)`,[id,p.tenantId,outletId,i.vendorId,number,i.orderDate,i.expectedDate??null,money(sub),money(tax),money(grand),i.notes??null,p.sub,i.idempotencyKey]);
+   for(let n=0;n<prepared.length;n++){const x=prepared[n];await c.query(`INSERT INTO purchase_order_items(tenant_id,purchase_order_id,line_number,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,[p.tenantId,id,n+1,x.line.productId,x.line.variantId??null,x.product.name,x.product.sku,x.line.quantity,x.line.unitCost,x.line.taxRate,x.a.taxable,x.a.tax,x.a.total]);}
+   await this.audit(c,p,'purchases.order_created','purchase_order',id,{outletId,vendorId:i.vendorId,poNumber:number,total:money(grand)});
+   return {purchaseOrder:{id,poNumber:number,status:'draft',subtotal:money(sub),taxTotal:money(tax),grandTotal:money(grand)},replayed:false};
+  });
+ }
+ async transitionPurchaseOrder(p:AccessClaims,outletId:string,poId:string,action:'submit'|'approve'|'reject'|'cancel',reason?:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   const permission=action==='approve'||action==='reject'?'purchases.order.approve.tenant':action==='submit'?'purchases.order.submit.outlet':'purchases.order.create.outlet';
+   await this.permission(c,p,permission);await this.outletAccess(c,p,outletId);
+   const q=await c.query('SELECT * FROM purchase_orders WHERE tenant_id=$1 AND outlet_id=$2 AND id=$3 FOR UPDATE',[p.tenantId,outletId,poId]);
+   if(!q.rowCount)throw new NotFoundException('Purchase order not found');const po=q.rows[0];
+   if(action==='submit'){
+    if(po.status!=='draft'&&po.status!=='rejected')throw new ConflictException('Only draft or rejected purchase orders can be submitted');
+    const n=await c.query('SELECT count(*)::int n FROM purchase_order_items WHERE tenant_id=$1 AND purchase_order_id=$2',[p.tenantId,poId]);if(!n.rows[0].n)throw new BadRequestException('Add at least one line before submitting');
+    await c.query("UPDATE purchase_orders SET status='submitted',submitted_by=$3,submitted_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,poId,p.sub]);
+   }else if(action==='approve'){
+    if(po.status!=='submitted')throw new ConflictException('Only submitted purchase orders can be approved');
+    await c.query("UPDATE purchase_orders SET status='approved',approved_by=$3,approved_at=now(),updated_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,poId,p.sub]);
+   }else if(action==='reject'){
+    if(po.status!=='submitted')throw new ConflictException('Only submitted purchase orders can be rejected');
+    await c.query("UPDATE purchase_orders SET status='rejected',rejected_by=$3,rejected_at=now(),rejection_reason=$4,updated_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,poId,p.sub,reason??null]);
+   }else{
+    if(!['draft','submitted','rejected'].includes(po.status))throw new ConflictException('This purchase order cannot be cancelled');
+    await c.query("UPDATE purchase_orders SET status='cancelled',updated_at=now() WHERE tenant_id=$1 AND id=$2",[p.tenantId,poId]);
+   }
+   await this.audit(c,p,'purchases.order_'+action,'purchase_order',poId,{outletId,from:po.status,to:action==='submit'?'submitted':action==='approve'?'approved':action==='reject'?'rejected':'cancelled'});
+   return {purchaseOrder:{id:poId,status:action==='submit'?'submitted':action==='approve'?'approved':action==='reject'?'rejected':'cancelled'}};
+  });
+ }
  async recordPayment(p:AccessClaims,outletId:string,i:PaymentInput){
   return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
    await this.permission(c,p,'vendors.pay.outlet');await this.outletAccess(c,p,outletId);
