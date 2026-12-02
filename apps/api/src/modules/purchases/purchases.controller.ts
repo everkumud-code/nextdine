@@ -9,7 +9,7 @@ import { isoCalendarDate } from './purchases.validation';
 const uuid=z.string().uuid();
 const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadRequestException('Authenticated principal missing');return req.user;};
 const purchaseOrderSchema=z.object({
- vendorId:uuid,orderDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expectedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+ vendorId:uuid,orderDate:isoCalendarDate,expectedDate:isoCalendarDate.nullable().optional(),
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
@@ -23,18 +23,18 @@ const vendorSchema=z.object({
 }).strict();
 const receiptSchema=z.object({
  vendorId:uuid,supplierInvoiceNumber:z.string().trim().min(1).max(80),
- supplierInvoiceDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),receivedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ supplierInvoiceDate:isoCalendarDate,receivedDate:isoCalendarDate.optional(),
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),purchaseOrderItemId:uuid.optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
 const supplierReturnSchema=z.object({
  vendorId:uuid,creditNoteNumber:z.string().trim().min(1).max(80),
- returnDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ returnDate:isoCalendarDate.optional(),
  notes:z.string().trim().max(1000).optional(),
  items:z.array(z.object({purchaseReceiptItemId:uuid,quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001)}).strict()).min(1).max(200)
 }).strict();
 const paymentSchema=z.object({
- vendorId:uuid,paymentDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+ vendorId:uuid,paymentDate:isoCalendarDate.optional(),
  method:z.enum(['cash','upi','card','bank_transfer','cheque','other']),
  amount:z.number().finite().positive().max(100000000).multipleOf(0.01),
  reference:z.string().trim().max(180).optional(),notes:z.string().trim().max(1000).optional()
