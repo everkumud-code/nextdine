@@ -12,3 +12,6 @@ export const isoCalendarDate = z.string().refine((value) => {
  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  return day <= days[month - 1];
 }, { message: 'Expected a valid ISO calendar date (YYYY-MM-DD)' });
+
+/** Compare validated YYYY-MM-DD values without timezone conversion. */
+export const isCalendarDateOnOrAfter = (date: string, minimum: string): boolean => date >= minimum;
