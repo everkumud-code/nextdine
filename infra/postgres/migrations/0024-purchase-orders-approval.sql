@@ -68,7 +68,7 @@ BEGIN
   IF OLD.status='submitted' AND NEW.status NOT IN ('approved','rejected','cancelled') THEN
     RAISE EXCEPTION 'Submitted purchase orders require an approval decision';
   END IF;
-  IF OLD.status='rejected' AND NEW.status NOT IN ('draft','cancelled') THEN
+  IF OLD.status='rejected' AND NEW.status NOT IN ('draft','submitted','cancelled') THEN
     RAISE EXCEPTION 'Rejected purchase orders must return to draft or be cancelled';
   END IF;
   RETURN NEW;
