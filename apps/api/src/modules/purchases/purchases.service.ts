@@ -11,6 +11,8 @@ type VendorInput={name:string;legalName?:string|null;gstin?:string|null;phone?:s
 type ReceiptItem={productId:string;variantId?:string|null;quantity:number;unitCost:number;taxRate:number};
 type ReceiptInput={vendorId:string;supplierInvoiceNumber:string;supplierInvoiceDate:string;receivedDate:string;notes?:string;items:ReceiptItem[];idempotencyKey:string};
 type PaymentInput={vendorId:string;paymentDate:string;method:'cash'|'upi'|'card'|'bank_transfer'|'cheque'|'other';amount:number;reference?:string;notes?:string;idempotencyKey:string};
+type ReturnItem={purchaseReceiptItemId:string;quantity:number};
+type ReturnInput={vendorId:string;creditNoteNumber:string;returnDate:string;notes?:string;items:ReturnItem[];idempotencyKey:string};
 
 @Injectable()
 export class PurchasesService{
@@ -159,4 +161,86 @@ export class PurchasesService{
    return {payment:{id,paymentNumber:String(seq.rows[0].next_number),amount,method:i.method},replayed:false};
   });
  }
+ async listReturns(p:AccessClaims,outletId:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
+   const r=await c.query(`SELECT vr.id,vr.return_number,vr.credit_note_number,vr.return_date,vr.subtotal,vr.tax_total,vr.grand_total,vr.created_at,v.name AS vendor_name,
+    (SELECT count(*)::int FROM vendor_return_items i WHERE i.tenant_id=vr.tenant_id AND i.return_id=vr.id) AS item_count
+    FROM vendor_returns vr JOIN vendors v ON v.tenant_id=vr.tenant_id AND v.id=vr.vendor_id
+    WHERE vr.tenant_id=$1 AND vr.outlet_id=$2 ORDER BY vr.return_date DESC,vr.return_number DESC LIMIT 200`,[p.tenantId,outletId]);
+   return {returns:r.rows};
+  });
+ }
+ async listReturnableItems(p:AccessClaims,outletId:string,vendorId:string){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.view.outlet');await this.outletAccess(c,p,outletId);
+   const r=await c.query(`SELECT i.id AS purchase_receipt_item_id,i.receipt_id,r.receipt_number,r.supplier_invoice_number,r.received_date,
+    i.product_id,i.variant_id,i.product_name,i.sku,i.quantity AS received_quantity,i.unit_cost,i.tax_rate,
+    COALESCE(SUM(ri.quantity),0)::numeric(14,4) AS returned_quantity,
+    (i.quantity-COALESCE(SUM(ri.quantity),0))::numeric(14,4) AS returnable_quantity
+    FROM purchase_receipt_items i JOIN purchase_receipts r ON r.tenant_id=i.tenant_id AND r.id=i.receipt_id
+    LEFT JOIN vendor_return_items ri ON ri.tenant_id=i.tenant_id AND ri.purchase_receipt_item_id=i.id
+    WHERE i.tenant_id=$1 AND r.outlet_id=$2 AND r.vendor_id=$3 AND r.status='received'
+    GROUP BY i.id,r.id ORDER BY r.received_date DESC,r.receipt_number DESC,i.line_number`,[p.tenantId,outletId,vendorId]);
+   return {items:r.rows.filter((x:any)=>Number(x.returnable_quantity)>0)};
+  });
+ }
+ async returnGoods(p:AccessClaims,outletId:string,i:ReturnInput){
+  return withTenantTransaction(this.pool,p.tenantId,p.sub,async c=>{
+   await this.permission(c,p,'purchases.return.outlet');await this.outletAccess(c,p,outletId);
+   const outlet=await c.query("SELECT id FROM outlets WHERE tenant_id=$1 AND id=$2 AND status='active'",[p.tenantId,outletId]);
+   if(!outlet.rowCount)throw new NotFoundException('Active outlet not found');
+   const replay=await c.query('SELECT id,return_number,vendor_id,credit_note_number,grand_total FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2 AND idempotency_key=$3',[p.tenantId,outletId,i.idempotencyKey]);
+   if(replay.rowCount){const old=replay.rows[0];if(old.vendor_id!==i.vendorId||old.credit_note_number!==i.creditNoteNumber)throw new ConflictException('Idempotency key was already used for another supplier return');return {return:old,replayed:true};}
+   const vendor=await c.query('SELECT id FROM vendors WHERE tenant_id=$1 AND id=$2 AND is_active=true FOR SHARE',[p.tenantId,i.vendorId]);
+   if(!vendor.rowCount)throw new NotFoundException('Active vendor not found');
+   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[p.tenantId+':'+outletId+':supplier-return']);
+   const seq=await c.query('SELECT COALESCE(MAX(return_number),0)+1 AS next_number FROM vendor_returns WHERE tenant_id=$1 AND outlet_id=$2',[p.tenantId,outletId]);
+   const prepared:{item:ReturnItem;source:any;amounts:ReturnType<typeof lineAmounts>}[]=[];
+   let subtotal=0n,taxTotal=0n;
+   for(const item of i.items){
+    const source=await c.query(`SELECT i.id,i.receipt_id,i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.unit_cost,i.tax_rate,
+      r.vendor_id,r.outlet_id,r.status
+      FROM purchase_receipt_items i JOIN purchase_receipts r ON r.tenant_id=i.tenant_id AND r.id=i.receipt_id
+      WHERE i.tenant_id=$1 AND i.id=$2 FOR UPDATE OF i`,[p.tenantId,item.purchaseReceiptItemId]);
+    if(!source.rowCount)throw new NotFoundException('Original purchase receipt line not found');
+    const row=source.rows[0];
+    if(row.vendor_id!==i.vendorId||row.outlet_id!==outletId||row.status!=='received')throw new BadRequestException('Return line must belong to a received purchase from this vendor and outlet');
+    const returned=await c.query('SELECT COALESCE(SUM(quantity),0)::numeric(14,4) AS quantity FROM vendor_return_items WHERE tenant_id=$1 AND purchase_receipt_item_id=$2',[p.tenantId,item.purchaseReceiptItemId]);
+    const available=scaled(row.quantity,4)-scaled(returned.rows[0].quantity,4);
+    if(scaled(item.quantity,4)>available)throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
+    const amounts=lineAmounts(item.quantity,row.unit_cost,row.tax_rate);
+    subtotal+=amounts.taxablePaise;taxTotal+=amounts.taxPaise;
+    prepared.push({item,source:row,amounts});
+   }
+   const duplicate=await c.query('SELECT id FROM vendor_returns WHERE tenant_id=$1 AND vendor_id=$2 AND credit_note_number=$3',[p.tenantId,i.vendorId,i.creditNoteNumber]);
+   if(duplicate.rowCount)throw new ConflictException('This supplier credit note has already been recorded');
+   const id=randomUUID(),number=String(seq.rows[0].next_number),grandTotal=subtotal+taxTotal;
+   await c.query(`INSERT INTO vendor_returns(id,tenant_id,outlet_id,vendor_id,return_number,credit_note_number,return_date,subtotal,tax_total,grand_total,notes,recorded_by,idempotency_key)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+    [id,p.tenantId,outletId,i.vendorId,number,i.creditNoteNumber,i.returnDate,money(subtotal),money(taxTotal),money(grandTotal),i.notes??null,p.sub,i.idempotencyKey]);
+   for(let index=0;index<prepared.length;index++){
+    const row=prepared[index];if(!row)throw new BadRequestException('Invalid supplier return line');
+    const src=row.source,item=row.item;
+    await c.query(`INSERT INTO vendor_return_items(tenant_id,return_id,line_number,purchase_receipt_item_id,product_id,variant_id,product_name,sku,quantity,unit_cost,tax_rate,taxable_amount,tax_amount,line_total)
+     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+     [p.tenantId,id,index+1,item.purchaseReceiptItemId,src.product_id,src.variant_id,src.product_name,src.sku,item.quantity,src.unit_cost,src.tax_rate,row.amounts.taxable,row.amounts.tax,row.amounts.total]);
+    const balance=await c.query(`SELECT quantity_on_hand FROM inventory_stock_balances WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid FOR UPDATE`,[p.tenantId,outletId,src.product_id,src.variant_id]);
+    if(!balance.rowCount)throw new ConflictException('No stock balance exists for returned product '+src.product_name);
+    let calc:{quantityDelta:string;quantityAfter:string};
+    try{calc=calculateStockMovement(balance.rows[0].quantity_on_hand,item.quantity,'return_out',4);}
+    catch(error){if(error instanceof RangeError)throw new ConflictException(error.message);throw error;}
+    await c.query(`INSERT INTO inventory_movements(tenant_id,outlet_id,product_id,variant_id,movement_type,quantity_delta,quantity_after,unit_cost,reason,reference,idempotency_key,recorded_by)
+     VALUES($1,$2,$3,$4,'return_out',$5,$6,$7,'Supplier return',$8,$9,$10)`,
+     [p.tenantId,outletId,src.product_id,src.variant_id,calc.quantityDelta,calc.quantityAfter,src.unit_cost,'SR-'+number,'supplier-return:'+id+':'+index,p.sub]);
+    await c.query('UPDATE inventory_stock_balances SET quantity_on_hand=$5,updated_at=now() WHERE tenant_id=$1 AND outlet_id=$2 AND product_id=$3 AND variant_id IS NOT DISTINCT FROM $4::uuid',[p.tenantId,outletId,src.product_id,src.variant_id,calc.quantityAfter]);
+   }
+   if(grandTotal>0n)await c.query(`INSERT INTO vendor_ledger_entries(tenant_id,vendor_id,outlet_id,entry_type,reference_type,reference_id,debit_amount,credit_amount,description,idempotency_key,recorded_by)
+    VALUES($1,$2,$3,'debit_note','vendor_return',$4,$5,0,$6,$7,$8)`,
+    [p.tenantId,i.vendorId,outletId,id,money(grandTotal),'Supplier return credit note '+i.creditNoteNumber,'supplier-return:'+id,p.sub]);
+   await this.audit(c,p,'purchases.supplier_returned','vendor_return',id,{outletId,vendorId:i.vendorId,returnNumber:number,grandTotal:money(grandTotal),lineCount:prepared.length});
+   return {return:{id,returnNumber:number,vendorId:i.vendorId,subtotal:money(subtotal),taxTotal:money(taxTotal),grandTotal:money(grandTotal),status:'posted'},replayed:false};
+  });
+ }
+
 }
