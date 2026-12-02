@@ -10,7 +10,7 @@ const principal=(req:Request&{user?:AccessClaims})=>{if(!req.user)throw new BadR
 const purchaseOrderSchema=z.object({
  vendorId:uuid,orderDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/),expectedDate:z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
  notes:z.string().trim().max(1000).optional(),
- items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
+ items:z.array(z.object({productId:uuid,variantId:uuid.nullable().optional(),purchaseOrderItemId:uuid.optional(),quantity:z.number().finite().positive().max(100000000).multipleOf(0.0001),unitCost:z.number().finite().min(0).max(100000000).multipleOf(0.0001),taxRate:z.number().finite().min(0).max(100).multipleOf(0.001).default(0)}).strict()).min(1).max(200)
 }).strict();
 const vendorSchema=z.object({
  name:z.string().trim().min(2).max(180),legalName:z.string().trim().max(180).nullable().optional(),
@@ -97,6 +97,8 @@ export class PurchasesController{
   const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
   if(!key||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
   const parsed=receiptSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
+  const linked=parsed.data.items.filter(x=>x.purchaseOrderItemId);
+  if(new Set(linked.map(x=>x.purchaseOrderItemId)).size!==linked.length)throw new BadRequestException('Each purchase order line may appear only once per receipt');
   return this.purchases.receive(principal(req),id.data,{...parsed.data,receivedDate:parsed.data.receivedDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
  }
  @Post(':outletId/payments') payment(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
