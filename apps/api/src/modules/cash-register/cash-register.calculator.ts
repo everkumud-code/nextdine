@@ -42,3 +42,11 @@ export function assertCashAvailable(expectedCash: number | string, requestedCash
     throw new RangeError('Cash-out amount exceeds the expected cash available in the drawer');
   }
 }
+
+/** Signed drawer variance in paise: counted cash minus expected cash. */
+export function calculateCashVariance(expectedCash: number | string, countedCash: number | string): string {
+  const variance = toPaise(countedCash) - toPaise(expectedCash);
+  const sign = variance < 0n ? '-' : '';
+  const absolute = variance < 0n ? -variance : variance;
+  return sign + fromPaise(absolute);
+}
