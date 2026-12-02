@@ -43,3 +43,15 @@ test('cash variance rejects invalid precision and preserves large exact paise va
   assert.throws(()=>calculateCashVariance('10.00','10.001'),/at most two decimal places/);
   assert.equal(calculateCashVariance('90071992547409.91','90071992547409.92'),'0.01');
 });
+
+test('cash calculator rejects non-canonical strings instead of coercing them',()=>{
+ for(const invalid of ['',' 1.00','+1.00','1e2','.50','1.']){
+  assert.throws(()=>calculateExpectedCash({openingFloat:invalid,cashSales:'0',cashIn:'0',cashOut:'0'}));
+ }
+});
+
+test('cash variance handles exact large values and zero',()=>{
+ assert.equal(calculateCashVariance('90071992547409.91','90071992547409.91'),'0.00');
+ assert.equal(calculateCashVariance('0.00','0.01'),'0.01');
+ assert.equal(calculateCashVariance('0.01','0.00'),'-0.01');
+});
