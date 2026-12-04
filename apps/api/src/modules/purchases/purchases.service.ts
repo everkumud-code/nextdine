@@ -313,7 +313,7 @@ export class PurchasesService{
    let subtotal=0n,taxTotal=0n;
    for(const item of i.items){
     const source=await c.query(`SELECT i.id,i.receipt_id,i.product_id,i.variant_id,i.product_name,i.sku,i.quantity,i.unit_cost,i.tax_rate,
-      r.vendor_id,r.outlet_id,r.status,COALESCE(vu.precision_scale,bu.precision_scale,4) AS precision
+      r.vendor_id,r.outlet_id,r.status,r.received_date,COALESCE(vu.precision_scale,bu.precision_scale,4) AS precision
       FROM purchase_receipt_items i JOIN purchase_receipts r ON r.tenant_id=i.tenant_id AND r.id=i.receipt_id
       JOIN products p ON p.tenant_id=i.tenant_id AND p.id=i.product_id
       LEFT JOIN units bu ON bu.tenant_id=p.tenant_id AND bu.id=p.base_unit_id
@@ -323,6 +323,7 @@ export class PurchasesService{
     if(!source.rowCount)throw new NotFoundException('Original purchase receipt line not found');
     const row=source.rows[0];
     if(row.vendor_id!==i.vendorId||row.outlet_id!==outletId||row.status!=='received')throw new BadRequestException('Return line must belong to a received purchase from this vendor and outlet');
+    if(i.returnDate<String(row.received_date).slice(0,10))throw new BadRequestException('Return date cannot be earlier than the original receipt date');
     const returned=await c.query('SELECT COALESCE(SUM(quantity),0)::numeric(14,4) AS quantity FROM vendor_return_items WHERE tenant_id=$1 AND purchase_receipt_item_id=$2',[p.tenantId,item.purchaseReceiptItemId]);
     const available=scaled(row.quantity,4)-scaled(returned.rows[0].quantity,4);
     if(!addRequestedQuantityWithinAvailable(requestedByReceiptItem,item.purchaseReceiptItemId,item.quantity,available))throw new ConflictException('Return quantity exceeds remaining received quantity for '+row.product_name);
