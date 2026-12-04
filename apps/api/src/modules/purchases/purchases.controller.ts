@@ -75,7 +75,7 @@ export class PurchasesController{
   const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
   if(!key?.trim()||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
   const parsed=purchaseOrderSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
-  return this.purchases.createPurchaseOrder(principal(req),id.data,{...parsed.data,idempotencyKey:key});
+  return this.purchases.createPurchaseOrder(principal(req),id.data,{...parsed.data,idempotencyKey:key.trim()});
  }
  @Post(':outletId/orders/:orderId/submit')
  submitOrder(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Param('orderId') orderId:string){
@@ -114,13 +114,13 @@ export class PurchasesController{
   const parsed=receiptSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
   const linked=parsed.data.items.filter(x=>x.purchaseOrderItemId);
   if(new Set(linked.map(x=>x.purchaseOrderItemId)).size!==linked.length)throw new BadRequestException('Each purchase order line may appear only once per receipt');
-  return this.purchases.receive(principal(req),id.data,{...parsed.data,receivedDate:parsed.data.receivedDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+  return this.purchases.receive(principal(req),id.data,{...parsed.data,receivedDate:parsed.data.receivedDate??new Date().toISOString().slice(0,10),idempotencyKey:key.trim()});
  }
  @Post(':outletId/payments') payment(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string,@Headers('idempotency-key') key:string,@Body() body:unknown){
   const id=uuid.safeParse(outletId);if(!id.success)throw new BadRequestException({code:'INVALID_ID',field:'outletId'});
   if(!key?.trim()||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
   const parsed=paymentSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
-  return this.purchases.recordPayment(principal(req),id.data,{...parsed.data,paymentDate:parsed.data.paymentDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+  return this.purchases.recordPayment(principal(req),id.data,{...parsed.data,paymentDate:parsed.data.paymentDate??new Date().toISOString().slice(0,10),idempotencyKey:key.trim()});
  }
  @Get(':outletId/returns')
  listReturns(@Req() req:Request&{user?:AccessClaims},@Param('outletId') outletId:string){
@@ -139,7 +139,7 @@ export class PurchasesController{
   if(!key?.trim()||key.length>128)throw new BadRequestException('A valid Idempotency-Key header is required');
   const parsed=supplierReturnSchema.safeParse(body);if(!parsed.success)throw new BadRequestException({code:'VALIDATION_ERROR',issues:parsed.error.issues});
   if(new Set(parsed.data.items.map(x=>x.purchaseReceiptItemId)).size!==parsed.data.items.length)throw new BadRequestException('Each original purchase line may appear only once');
-  return this.purchases.returnGoods(principal(req),id.data,{...parsed.data,returnDate:parsed.data.returnDate??new Date().toISOString().slice(0,10),idempotencyKey:key});
+  return this.purchases.returnGoods(principal(req),id.data,{...parsed.data,returnDate:parsed.data.returnDate??new Date().toISOString().slice(0,10),idempotencyKey:key.trim()});
  }
 
 }
